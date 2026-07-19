@@ -1,16 +1,25 @@
 "use client";
 
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useCallback, useRef, useEffect } from "react";
 import { useDashboard } from "../dashboard-provider";
 import { RotateCcw, Clock, Play, Pause, ListPlus, Volume2, VolumeX } from "lucide-react";
 
 type Mode = "stopwatch" | "countdown";
 
+// Format time in ms to MM:SS.d
+const formatTime = (ms: number) => {
+  const isNegative = ms < 0;
+  const absMs = Math.abs(ms);
+  const minutes = Math.floor(absMs / 60000);
+  const seconds = Math.floor((absMs % 60000) / 1000);
+  const tenths = Math.floor((absMs % 1000) / 100);
+  return `${isNegative ? "-" : ""}${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}.${tenths}`;
+};
+
 export default function TimerPage() {
-  const { theme } = useDashboard();
+  useDashboard();
   const [mode, setMode] = useState<Mode>("stopwatch");
   const [isRunning, setIsRunning] = useState(false);
-  const [time, setTime] = useState(0); // in ms
   const [laps, setLaps] = useState<number[]>([]);
   const [soundEnabled, setSoundEnabled] = useState(true);
 
@@ -18,17 +27,18 @@ export default function TimerPage() {
   const [presetMinutes, setPresetMinutes] = useState(5);
   const [countdownStartVal, setCountdownStartVal] = useState(5 * 60000); // 5 mins in ms
 
-  const requestRef = useRef<number | null>(null);
-  const startTimeRef = useRef<number>(0);
-  const previousTimeRef = useRef<number>(0);
+  // Ref to hold the current time to allow "Lap" and "Reset" without parent re-renders
+  const timeRef = useRef<number>(0);
+  const [resetKey, setResetKey] = useState(0);
+
   const audioCtxRef = useRef<AudioContext | null>(null);
 
   // Sound helper for timer completion
-  const playBeep = () => {
+  const playBeep = useCallback(() => {
     if (!soundEnabled) return;
     try {
       if (!audioCtxRef.current) {
-        audioCtxRef.current = new (window.AudioContext || (window as any).webkitAudioContext)();
+        audioCtxRef.current = new (window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext)();
       }
       const ctx = audioCtxRef.current;
       if (ctx.state === "suspended") {
@@ -47,115 +57,48 @@ export default function TimerPage() {
     } catch (e) {
       console.warn("Audio Context failed to initialize:", e);
     }
-  };
+  }, [soundEnabled]);
 
-  // Format time in ms to MM:SS.d
-  const formatTime = (ms: number) => {
-    const isNegative = ms < 0;
-    const absMs = Math.abs(ms);
-    const minutes = Math.floor(absMs / 60000);
-    const seconds = Math.floor((absMs % 60000) / 1000);
-    const tenths = Math.floor((absMs % 1000) / 100);
-    return `${isNegative ? "-" : ""}${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}.${tenths}`;
-  };
+  const handleStartPause = useCallback(() => {
+    setIsRunning(prev => !prev);
+  }, []);
 
-  const updateTimer = (timestamp: number) => {
-    if (!startTimeRef.current) {
-      startTimeRef.current = timestamp;
-    }
-    const elapsed = timestamp - startTimeRef.current;
-    let newTime = 0;
-
-    if (mode === "stopwatch") {
-      newTime = previousTimeRef.current + elapsed;
-      setTime(newTime);
-    } else {
-      newTime = previousTimeRef.current - elapsed;
-      if (newTime <= 0) {
-        setTime(0);
-        setIsRunning(false);
-        playBeep();
-        if (requestRef.current) {
-          cancelAnimationFrame(requestRef.current);
-          requestRef.current = null;
-        }
-        return;
-      }
-      setTime(newTime);
-    }
-
-    requestRef.current = requestAnimationFrame(updateTimer);
-  };
-
-  useEffect(() => {
-    if (isRunning) {
-      startTimeRef.current = 0;
-      requestRef.current = requestAnimationFrame(updateTimer);
-    } else {
-      if (requestRef.current) {
-        cancelAnimationFrame(requestRef.current);
-        requestRef.current = null;
-      }
-    }
-
-    return () => {
-      if (requestRef.current) {
-        cancelAnimationFrame(requestRef.current);
-      }
-    };
-  }, [isRunning, mode]);
-
-  const handleStartPause = () => {
-    if (isRunning) {
-      // Pause
-      previousTimeRef.current = time;
-    } else {
-      // Start
-      if (mode === "countdown" && time === 0) {
-        // Reset countdown to preset if it finished
-        setTime(countdownStartVal);
-        previousTimeRef.current = countdownStartVal;
-      } else {
-        previousTimeRef.current = time;
-      }
-    }
-    setIsRunning(!isRunning);
-  };
-
-  const handleReset = () => {
+  const handleReset = useCallback(() => {
     setIsRunning(false);
-    startTimeRef.current = 0;
-    previousTimeRef.current = mode === "stopwatch" ? 0 : countdownStartVal;
-    setTime(mode === "stopwatch" ? 0 : countdownStartVal);
+    timeRef.current = mode === "stopwatch" ? 0 : countdownStartVal;
     setLaps([]);
-  };
+    setResetKey(prev => prev + 1);
+  }, [mode, countdownStartVal]);
 
-  const handleLap = () => {
+  const handleLap = useCallback(() => {
     if (mode === "stopwatch") {
-      setLaps((prev) => [time, ...prev]);
+      setLaps((prev) => [timeRef.current, ...prev]);
     }
-  };
+  }, [mode]);
 
-  const toggleMode = () => {
+  const toggleMode = useCallback(() => {
     setIsRunning(false);
     setLaps([]);
     const nextMode = mode === "stopwatch" ? "countdown" : "stopwatch";
     setMode(nextMode);
-    setTime(nextMode === "stopwatch" ? 0 : countdownStartVal);
-    previousTimeRef.current = nextMode === "stopwatch" ? 0 : countdownStartVal;
-  };
+    timeRef.current = nextMode === "stopwatch" ? 0 : countdownStartVal;
+    setResetKey(prev => prev + 1);
+  }, [mode, countdownStartVal]);
 
-  const handlePresetChange = (mins: number) => {
+  const handlePresetChange = useCallback((mins: number) => {
     if (isRunning) return;
     const msVal = mins * 60000;
     setPresetMinutes(mins);
     setCountdownStartVal(msVal);
-    setTime(msVal);
-    previousTimeRef.current = msVal;
-  };
+    timeRef.current = msVal;
+    setResetKey(prev => prev + 1);
+  }, [isRunning]);
 
-  // Get current lap time
-  const currentLapTime = laps.length === 0 ? time : time - laps[0];
+  const handleFinished = useCallback(() => {
+    setIsRunning(false);
+    timeRef.current = 0;
+    playBeep();
+  }, [playBeep]);
 
   return (
     <section className="relative flex flex-1 flex-col items-center justify-center min-h-[500px] rounded-2xl overflow-hidden">
@@ -171,19 +114,16 @@ export default function TimerPage() {
       {/* Timer Display Console */}
       <div className="relative z-10 flex flex-col items-center gap-2 text-center text-white w-full max-w-lg px-6">
         
-        {/* Giant Timer digits */}
-        <h2 className="font-mono text-7xl sm:text-8xl md:text-9xl font-bold tracking-tight select-none drop-shadow-[0_4px_12px_rgba(0,0,0,0.5)]">
-          {formatTime(time)}
-        </h2>
-
-        {/* Sub-label showing lap status / current lap */}
-        <div className="text-zinc-300 font-semibold tracking-wide text-sm md:text-base h-6">
-          {mode === "stopwatch" ? (
-            <span>Current: {formatTime(currentLapTime)}</span>
-          ) : (
-            <span>Countdown Mode</span>
-          )}
-        </div>
+        {/* Giant Timer digits & sub-label (Isolated inside TimerClock) */}
+        <TimerClock
+          key={`${mode}-${resetKey}`}
+          mode={mode}
+          isRunning={isRunning}
+          presetMs={mode === "stopwatch" ? 0 : countdownStartVal}
+          latestLap={laps[0] ?? 0}
+          timeRef={timeRef}
+          onFinished={handleFinished}
+        />
 
         {/* Control Button Actions */}
         <div className="flex items-center gap-4 mt-8 flex-wrap justify-center">
@@ -288,5 +228,110 @@ export default function TimerPage() {
         )}
       </div>
     </section>
+  );
+}
+
+// ── TimerClock Component (Isolated ticking state) ──────────────
+
+interface TimerClockProps {
+  mode: Mode;
+  isRunning: boolean;
+  presetMs: number;
+  latestLap: number;
+  timeRef: React.MutableRefObject<number>;
+  onFinished: () => void;
+}
+
+function TimerClock({ mode, isRunning, presetMs, latestLap, timeRef, onFinished }: TimerClockProps) {
+  const [time, setTime] = useState<number>(mode === "stopwatch" ? 0 : presetMs);
+
+  const requestRef = useRef<number | null>(null);
+  const startTimeRef = useRef<number>(0);
+  const previousTimeRef = useRef<number>(time);
+
+  const onFinishedRef = useRef(onFinished);
+  onFinishedRef.current = onFinished;
+
+  const updateTimerRef = useRef<(timestamp: number) => void>(undefined);
+
+  const updateTimer = useCallback((timestamp: number) => {
+    if (!startTimeRef.current) {
+      startTimeRef.current = timestamp;
+    }
+    const elapsed = timestamp - startTimeRef.current;
+    let newTime = 0;
+
+    if (mode === "stopwatch") {
+      newTime = previousTimeRef.current + elapsed;
+      setTime(newTime);
+      timeRef.current = newTime;
+    } else {
+      newTime = previousTimeRef.current - elapsed;
+      if (newTime <= 0) {
+        setTime(0);
+        timeRef.current = 0;
+        if (requestRef.current) {
+          cancelAnimationFrame(requestRef.current);
+          requestRef.current = null;
+        }
+        onFinishedRef.current();
+        return;
+      }
+      setTime(newTime);
+      timeRef.current = newTime;
+    }
+
+    requestRef.current = requestAnimationFrame(tick);
+  }, [mode, timeRef]);
+
+  updateTimerRef.current = updateTimer;
+
+  function tick(timestamp: number) {
+    if (updateTimerRef.current) {
+      updateTimerRef.current(timestamp);
+    }
+  }
+
+  const timeStateRef = useRef(time);
+  timeStateRef.current = time;
+
+  useEffect(() => {
+    if (isRunning) {
+      startTimeRef.current = 0;
+      previousTimeRef.current = timeStateRef.current;
+      requestRef.current = requestAnimationFrame(tick);
+    } else {
+      if (requestRef.current) {
+        cancelAnimationFrame(requestRef.current);
+        requestRef.current = null;
+      }
+    }
+
+    return () => {
+      if (requestRef.current) {
+        cancelAnimationFrame(requestRef.current);
+      }
+    };
+  }, [isRunning]);
+
+  // Derived current lap time
+  const currentLapTime = mode === "stopwatch" ? time - latestLap : 0;
+
+  return (
+    <>
+      {/* Giant Timer digits */}
+      <h2 className="font-mono text-7xl sm:text-8xl md:text-9xl font-bold tracking-tight select-none drop-shadow-[0_4px_12px_rgba(0,0,0,0.5)]">
+        {formatTime(time)}
+      </h2>
+
+      {/* Sub-label showing lap status / current lap */}
+      <div className="text-zinc-300 font-semibold tracking-wide text-sm md:text-base h-6">
+        {mode === "stopwatch" ? (
+          <span>Current: {formatTime(currentLapTime)}</span>
+        ) : (
+          <span>Countdown Mode</span>
+        )}
+      </div>
+    </>
   );
 }

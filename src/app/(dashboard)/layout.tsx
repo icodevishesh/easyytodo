@@ -1,4 +1,4 @@
-import { createServerSupabaseClient } from "@/lib/supabase.server";
+import { getSession } from "@/lib/session";
 import { redirect } from "next/navigation";
 import DashboardProvider from "@/app/(dashboard)/dashboard-provider";
 import DashboardLayoutUI from "@/app/(dashboard)/dashboard-layout-ui";
@@ -8,27 +8,21 @@ export default async function DashboardLayout({
 }: {
   children: React.ReactNode;
 }) {
-  const supabase = await createServerSupabaseClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const session = await getSession();
 
-  if (!user) {
+  if (!session) {
     redirect("/login");
   }
 
-  const displayName: string =
-    user.user_metadata?.full_name || user.email || "";
+  const displayName: string = session.name || session.email || "";
 
   return (
     <DashboardProvider
-      userId={user.id}
-      userEmail={user.email ?? ""}
+      userId={session.userId}
+      userEmail={session.email ?? ""}
       userName={displayName}
     >
-      <DashboardLayoutUI>
-        {children}
-      </DashboardLayoutUI>
+      <DashboardLayoutUI>{children}</DashboardLayoutUI>
     </DashboardProvider>
   );
 }

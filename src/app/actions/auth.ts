@@ -2,7 +2,9 @@
 
 import { redirect } from "next/navigation";
 import { cookies } from "next/headers";
-import { createServerSupabaseClient } from "@/lib/supabase.server";
+import { getDb } from "@/lib/mongodb";
+import { createSession, deleteSession, encrypt, decrypt } from "@/lib/session";
+import bcrypt from "bcryptjs";
 
 export type AuthState = {
   error?: string;
@@ -16,7 +18,7 @@ export async function signUp(
   formData: FormData
 ): Promise<AuthState> {
   const name = (formData.get("name") as string)?.trim();
-  const email = formData.get("email") as string;
+  const email = (formData.get("email") as string)?.trim().toLowerCase();
   const password = formData.get("password") as string;
 
   if (!name) return { error: "Name is required." };
@@ -27,20 +29,30 @@ export async function signUp(
     return { error: "Password must be at least 6 characters." };
   }
 
-  const supabase = await createServerSupabaseClient();
-  const { data, error } = await supabase.auth.signUp({
+  const db = (await getDb()) as any;
+  
+  // Check if user already exists
+  const existingUser = await db.collection("users").findOne({ email });
+  if (existingUser) {
+    return { error: "An account with this email already exists." };
+  }
+
+  // Create new user
+  const userId = crypto.randomUUID();
+  const hashedPassword = bcrypt.hashSync(password, 10);
+  const now = Date.now();
+
+  await db.collection("users").insertOne({
+    _id: userId,
+    name,
     email,
-    password,
-    options: { data: { full_name: name } },
+    password: hashedPassword,
+    createdAt: now,
+    updatedAt: now,
   });
 
-  if (error) return { error: error.message };
-
-  if (!data.session) {
-    return {
-      info: "Check your inbox — we sent you a confirmation link. Click it to activate your account, then sign in.",
-    };
-  }
+  // Create session
+  await createSession(userId, email, name);
 
   redirect("/");
 }
@@ -51,37 +63,27 @@ export async function signIn(
   _prev: AuthState,
   formData: FormData
 ): Promise<AuthState> {
-  const email = formData.get("email") as string;
+  const email = (formData.get("email") as string)?.trim().toLowerCase();
   const password = formData.get("password") as string;
 
   if (!email || !password) {
     return { error: "Email and password are required." };
   }
 
-  const supabase = await createServerSupabaseClient();
-  const { error } = await supabase.auth.signInWithPassword({
-    email,
-    password,
-  });
+  const db = (await getDb()) as any;
+  const user = await db.collection("users").findOne({ email });
 
-  if (error) {
-    // Supabase returns "Email not confirmed" when the user signed up but
-    // hasn't clicked the confirmation link yet.
-    if (error.message.toLowerCase().includes("email not confirmed")) {
-      return {
-        error:
-          "Your email isn't confirmed yet. Check your inbox for the confirmation link, then try again.",
-      };
-    }
-    // Generic credential error — don't leak whether the email exists.
-    if (
-      error.message.toLowerCase().includes("invalid login") ||
-      error.message.toLowerCase().includes("invalid credentials")
-    ) {
-      return { error: "Incorrect email or password." };
-    }
-    return { error: error.message };
+  if (!user || !user.password) {
+    return { error: "Incorrect email or password." };
   }
+
+  const isPasswordValid = bcrypt.compareSync(password, user.password);
+  if (!isPasswordValid) {
+    return { error: "Incorrect email or password." };
+  }
+
+  // Create session
+  await createSession(user._id, user.email, user.name);
 
   redirect("/");
 }
@@ -89,19 +91,7 @@ export async function signIn(
 // ── Sign Out ──────────────────────────────────────────────────
 
 export async function signOut(): Promise<void> {
-  const supabase = await createServerSupabaseClient();
-  await supabase.auth.signOut();
-
-  // Explicitly delete all Supabase auth cookies so the browser doesn't
-  // carry a stale session after the server-side sign-out.
-  const cookieStore = await cookies();
-  const allCookies = cookieStore.getAll();
-  for (const cookie of allCookies) {
-    if (cookie.name.startsWith("sb-")) {
-      cookieStore.delete(cookie.name);
-    }
-  }
-
+  await deleteSession();
   redirect("/login");
 }
 
@@ -111,30 +101,39 @@ export async function forgotPassword(
   _prev: AuthState,
   formData: FormData
 ): Promise<AuthState> {
-  const email = formData.get("email") as string;
+  const email = (formData.get("email") as string)?.trim().toLowerCase();
 
   if (!email) {
     return { error: "Email is required." };
   }
 
-  // Get the origin dynamically from headers (needed to build redirect link)
-  const { headers } = await import("next/headers");
-  const headersList = await headers();
-  const host = headersList.get("host") || "localhost:3000";
-  const protocol = host.startsWith("localhost") ? "http" : "https";
-  const origin = `${protocol}://${host}`;
+  const db = (await getDb()) as any;
+  const user = await db.collection("users").findOne({ email });
 
-  const supabase = await createServerSupabaseClient();
-  const { error } = await supabase.auth.resetPasswordForEmail(email, {
-    redirectTo: `${origin}/auth/callback?next=/reset-password`,
-  });
-
-  if (error) {
-    return { error: error.message };
+  if (!user) {
+    // Return standard message to prevent enumeration
+    return {
+      info: "If that email exists, we sent a password reset link. Click it to reset your password.",
+    };
   }
 
+  // Generate short-lived reset token (valid for 15 mins)
+  const expiresAt = new Date(Date.now() + 15 * 60 * 1000);
+  const resetToken = await encrypt({ userId: user._id, email: user.email, purpose: "password_reset", expires: expiresAt.getTime() });
+
+  const cookieStore = await cookies();
+  cookieStore.set("reset_token", resetToken, {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === "production",
+    sameSite: "lax",
+    expires: expiresAt,
+    path: "/",
+  });
+
+  console.log(`\n🔑  [DEMO ONLY] Password Reset Link: /reset-password\n`);
+
   return {
-    info: "Check your inbox — we sent you a password reset link. Click it to reset your password.",
+    info: "Demo Reset link generated! You can now navigate to /reset-password directly to set a new password.",
   };
 }
 
@@ -159,13 +158,32 @@ export async function resetPassword(
     return { error: "Passwords do not match." };
   }
 
-  const supabase = await createServerSupabaseClient();
-  const { error } = await supabase.auth.updateUser({
-    password: password,
-  });
+  const cookieStore = await cookies();
+  const resetToken = cookieStore.get("reset_token")?.value;
+  if (!resetToken) {
+    return { error: "Reset token expired or invalid. Please try again." };
+  }
 
-  if (error) {
-    return { error: error.message };
+  const payload = await decrypt(resetToken);
+  if (!payload || payload.purpose !== "password_reset") {
+    return { error: "Invalid reset token." };
+  }
+
+  const db = (await getDb()) as any;
+  const hashedPassword = bcrypt.hashSync(password, 10);
+
+  await db.collection("users").updateOne(
+    { _id: payload.userId },
+    { $set: { password: hashedPassword, updatedAt: Date.now() } }
+  );
+
+  // Delete the reset token cookie
+  cookieStore.delete("reset_token");
+
+  // Sign the user in directly after resetting password
+  const user = await db.collection("users").findOne({ _id: payload.userId });
+  if (user) {
+    await createSession(user._id, user.email, user.name);
   }
 
   redirect("/");

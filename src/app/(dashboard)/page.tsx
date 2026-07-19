@@ -1,26 +1,25 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
-import { useDashboard, toDatetimeLocal, fromDatetimeLocal, startOfToday, fmt } from "@/app/(dashboard)/dashboard-provider";
+import React, { useMemo, useState, useCallback } from "react";
+import { useDashboard, toDatetimeLocal, fromDatetimeLocal, startOfToday, fmt, blankDraft, type Draft } from "@/app/(dashboard)/dashboard-provider";
 import { Clipboard, Pencil, ClipboardPen, ClipboardCheck, AlertCircle, CheckCheck, X } from "lucide-react";
-import { type Todo, type WeeklyGoal } from "@/lib/db";
+import { type Todo, addTodo, updateTodo, recalcGoalCompletion } from "@/lib/db";
   
 export default function TasksPage() {
   const {
+    userId,
     todos,
     goals,
-    draft,
-    setDraft,
-    editingId,
-    dropTarget,
-    setDropTarget,
     loading,
-    saveTodo,
-    editTodo,
+    setError,
+    fetchAll,
     moveTodo,
     removeTodo,
-    resetForm,
   } = useDashboard();
+
+  const [draft, setDraft] = useState<Draft>(blankDraft);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [dropTarget, setDropTarget] = useState<"open" | "completed" | null>(null);
 
   const [now] = useState(() => Date.now());
 
@@ -32,14 +31,70 @@ export default function TasksPage() {
     return todos.filter(t => t.completed);
   }, [todos]);
 
-  const onDrop = async (e: React.DragEvent<HTMLElement>, completed: boolean) => {
+  const resetForm = useCallback(() => {
+    setDraft(blankDraft());
+    setEditingId(null);
+  }, []);
+
+  const editTodo = useCallback((todo: Todo) => {
+    setEditingId(todo.id);
+    setDraft({
+      title: todo.title,
+      description: todo.description ?? "",
+      dueDate: todo.dueDate,
+      weeklyGoalId: todo.weeklyGoalId,
+    });
+  }, []);
+
+  const saveTodo = useCallback(async (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    const title = draft.title.trim();
+    const description = draft.description?.trim();
+    if (!title) return;
+    try {
+      if (editingId) {
+        const current = todos.find(t => t.id === editingId);
+        await updateTodo(userId, editingId, {
+          title,
+          description,
+          dueDate: draft.dueDate,
+          weeklyGoalId: draft.weeklyGoalId,
+          completedAt: current?.completed ? (current.completedAt ?? Date.now()) : undefined,
+        });
+        if (draft.weeklyGoalId) await recalcGoalCompletion(userId, draft.weeklyGoalId);
+      } else {
+        await addTodo(userId, {
+          id: crypto.randomUUID(),
+          title,
+          description,
+          createdAt: Date.now(),
+          dueDate: draft.dueDate || startOfToday(),
+          completedAt: undefined,
+          completed: false,
+          weeklyGoalId: draft.weeklyGoalId,
+        });
+        if (draft.weeklyGoalId) await recalcGoalCompletion(userId, draft.weeklyGoalId);
+      }
+      resetForm();
+      await fetchAll();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Failed to save task");
+    }
+  }, [userId, todos, draft, editingId, resetForm, fetchAll, setError]);
+
+  const onDrop = useCallback(async (e: React.DragEvent<HTMLElement>, completed: boolean) => {
     e.preventDefault();
     setDropTarget(null);
     const id = e.dataTransfer.getData("text/todo-id");
     if (id) {
       await moveTodo(id, completed);
     }
-  };
+  }, [moveTodo]);
+
+  const handleDragEnterOpen = useCallback(() => setDropTarget("open"), []);
+  const handleDragEnterCompleted = useCallback(() => setDropTarget("completed"), []);
+  const handleDropOpen = useCallback((e: React.DragEvent<HTMLElement>) => onDrop(e, false), [onDrop]);
+  const handleDropCompleted = useCallback((e: React.DragEvent<HTMLElement>) => onDrop(e, true), [onDrop]);
 
   return (
     <section className="grid flex-1 gap-5 py-6 lg:grid-cols-[360px_1fr]">
@@ -123,8 +178,8 @@ export default function TasksPage() {
               todos={openTodos}
               emptyText="No open tasks this week."
               active={dropTarget === "open"}
-              onDragEnter={() => setDropTarget("open")}
-              onDrop={e => onDrop(e, false)}
+              onDragEnter={handleDragEnterOpen}
+              onDrop={handleDropOpen}
               onEdit={editTodo}
               onDelete={removeTodo}
               onToggleComplete={moveTodo}
@@ -136,8 +191,8 @@ export default function TasksPage() {
               todos={completedTodos}
               emptyText="Drag finished tasks here."
               active={dropTarget === "completed"}
-              onDragEnter={() => setDropTarget("completed")}
-              onDrop={e => onDrop(e, true)}
+              onDragEnter={handleDragEnterCompleted}
+              onDrop={handleDropCompleted}
               onEdit={editTodo}
               onDelete={removeTodo}
               onToggleComplete={moveTodo}
@@ -166,7 +221,7 @@ interface TaskColumnProps {
   now: number;
 }
 
-function TaskColumn({
+const TaskColumn = React.memo(function TaskColumn({
   icon,
   title,
   todos,
@@ -216,7 +271,7 @@ function TaskColumn({
       </div>
     </section>
   );
-}
+});
 
 // ── TaskCard Component ────────────────────────────────────────
 
@@ -228,7 +283,7 @@ interface TaskCardProps {
   onToggleComplete: (id: string, completed: boolean) => void;
 }
 
-function TaskCard({ todo, now, onEdit, onDelete, onToggleComplete }: TaskCardProps) {
+const TaskCard = React.memo(function TaskCard({ todo, now, onEdit, onDelete, onToggleComplete }: TaskCardProps) {
   const overdue = !todo.completed && todo.dueDate < now;
   return (
     <article
@@ -328,4 +383,4 @@ function TaskCard({ todo, now, onEdit, onDelete, onToggleComplete }: TaskCardPro
       </div>
     </article>
   );
-}
+});

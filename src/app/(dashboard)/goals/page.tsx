@@ -1,9 +1,9 @@
 "use client";
 
-import React, { useMemo } from "react";
-import { useDashboard, toDateLocal, fromDateLocal, fmtDate } from "../dashboard-provider";
+import React, { useMemo, useState, useCallback } from "react";
+import { useDashboard, toDateLocal, fromDateLocal, fmtDate, blankGoalDraft, type GoalDraft } from "../dashboard-provider";
 import { Plus, Trash2, Pencil } from "lucide-react";
-import { type WeeklyGoal, type GoalStatus } from "@/lib/db";
+import { type WeeklyGoal, type GoalStatus, addWeeklyGoal, updateWeeklyGoal, type Todo } from "@/lib/db";
 
 const STATUS_LABELS: Record<GoalStatus, string> = {
   active: "Active",
@@ -19,24 +19,81 @@ const STATUS_COLORS: Record<GoalStatus, string> = {
 
 export default function GoalsPage() {
   const {
+    userId,
     goals,
     todos,
     historyTodos,
-    goalDraft,
-    setGoalDraft,
-    editingGoalId,
-    showGoalForm,
-    setShowGoalForm,
     goalWorkedMinutes,
-    saveGoal,
-    editGoal,
     removeGoal,
-    resetGoalForm,
+    setError,
+    fetchAll,
   } = useDashboard();
+
+  const [goalDraft, setGoalDraft] = useState<GoalDraft>(blankGoalDraft);
+  const [editingGoalId, setEditingGoalId] = useState<string | null>(null);
+  const [showGoalForm, setShowGoalForm] = useState(false);
 
   const allTodos = useMemo(() => {
     return [...todos, ...historyTodos];
   }, [todos, historyTodos]);
+
+  const resetGoalForm = useCallback(() => {
+    setGoalDraft(blankGoalDraft());
+    setEditingGoalId(null);
+    setShowGoalForm(false);
+  }, []);
+
+  const editGoal = useCallback((goal: WeeklyGoal) => {
+    setEditingGoalId(goal.id);
+    setGoalDraft({
+      title: goal.title,
+      description: goal.description ?? "",
+      startDate: goal.startDate,
+      endDate: goal.endDate,
+      totalHours: goal.totalHours,
+      status: goal.status,
+      review: goal.review ?? "",
+    });
+    setShowGoalForm(true);
+  }, []);
+
+  const saveGoal = useCallback(async (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    const title = goalDraft.title.trim();
+    if (!title) return;
+    try {
+      if (editingGoalId) {
+        await updateWeeklyGoal(userId, editingGoalId, {
+          title,
+          description: goalDraft.description?.trim(),
+          startDate: goalDraft.startDate,
+          endDate: goalDraft.endDate,
+          totalHours: goalDraft.totalHours,
+          status: goalDraft.status,
+          review: goalDraft.review?.trim(),
+        });
+      } else {
+        const now = Date.now();
+        await addWeeklyGoal(userId, {
+          id: crypto.randomUUID(),
+          title,
+          description: goalDraft.description?.trim(),
+          startDate: goalDraft.startDate,
+          endDate: goalDraft.endDate,
+          totalHours: goalDraft.totalHours,
+          status: goalDraft.status,
+          completionPercentage: 0,
+          review: goalDraft.review?.trim(),
+          createdAt: now,
+          updatedAt: now,
+        });
+      }
+      resetGoalForm();
+      await fetchAll();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Failed to save goal");
+    }
+  }, [userId, goalDraft, editingGoalId, resetGoalForm, fetchAll, setError]);
 
   return (
     <section className="py-6 grid gap-6 animate-fade-in">
@@ -48,7 +105,7 @@ export default function GoalsPage() {
           <button
             className="primary-button inline-flex items-center gap-2 cursor-pointer"
             type="button"
-            onClick={() => setShowGoalForm(true)}
+            onClick={useCallback(() => setShowGoalForm(true), [])}
           >
             <Plus size={16} />
             <span>New goal</span>
@@ -152,88 +209,113 @@ export default function GoalsPage() {
         {goals.map(goal => {
           const linked = allTodos.filter(t => t.weeklyGoalId === goal.id);
           const workedMins = goalWorkedMinutes[goal.id] ?? 0;
-          const targetMins = (goal.totalHours ?? 0) * 60;
-          const focusPct = targetMins > 0 ? Math.min(100, Math.round((workedMins / targetMins) * 100)) : null;
-          const fmtMins = (m: number) =>
-            m < 60 ? `${m}m` : `${Math.floor(m / 60)}h ${m % 60 > 0 ? `${m % 60}m` : ""}`.trim();
-
           return (
-            <article key={goal.id} className="rounded-lg border border-app-line bg-app-panel p-5 transition-all duration-200 hover:shadow-sm">
-              <div className="flex items-start justify-between gap-3 mb-3">
-                <div className="min-w-0">
-                  <h3 className="font-semibold text-base break-words text-zinc-200">{goal.title}</h3>
-                  <p className="text-xs text-zinc-500 mt-0.5">
-                    {fmtDate(goal.startDate)} → {fmtDate(goal.endDate)}
-                  </p>
-                </div>
-                <span className={`shrink-0 rounded-full border px-2.5 py-1 text-xs font-semibold ${STATUS_COLORS[goal.status]}`}>
-                  {STATUS_LABELS[goal.status]}
-                </span>
-              </div>
-              {goal.description && <p className="text-sm text-zinc-400 mb-3">{goal.description}</p>}
-
-              {/* Task completion progress */}
-              <div className="mb-3">
-                <div className="mb-1.5 flex justify-between text-xs text-zinc-400">
-                  <span>Task progress</span>
-                  <span>{goal.completionPercentage}%</span>
-                </div>
-                <div className="h-2 overflow-hidden rounded-full bg-app-soft">
-                  <div
-                    className="h-full rounded-full bg-app-accent transition-all duration-500"
-                    style={{ width: `${goal.completionPercentage}%` }}
-                  />
-                </div>
-                <p className="mt-1 text-xs text-zinc-500">
-                  {linked.filter(t => t.completed).length} / {linked.length} tasks done
-                </p>
-              </div>
-
-              {/* Focus hours progress */}
-              {focusPct !== null && (
-                <div className="mb-3">
-                  <div className="mb-1.5 flex justify-between text-xs text-zinc-400">
-                    <span className="flex items-center gap-1">🍅 Focus time</span>
-                    <span>
-                      {fmtMins(workedMins)} / {goal.totalHours}h{" "}
-                      <span className="text-app-accent font-semibold ml-1">{focusPct}%</span>
-                    </span>
-                  </div>
-                  <div className="h-2 overflow-hidden rounded-full bg-app-soft">
-                    <div
-                      className="h-full rounded-full transition-all duration-500"
-                      style={{
-                        width: `${focusPct}%`,
-                        background: focusPct >= 100 ? "#4ade80" : "#60a5fa",
-                      }}
-                    />
-                  </div>
-                </div>
-              )}
-
-              {goal.review && (
-                <div className="mb-3 rounded-md bg-app-soft px-3 py-2 text-xs text-zinc-400 italic">
-                  &ldquo;{goal.review}&rdquo;
-                </div>
-              )}
-
-              <div className="flex gap-2 border-t border-app-line/20 pt-4 mt-4">
-                <button className="secondary-button cursor-pointer" type="button" onClick={() => editGoal(goal)}>
-                  Edit
-                </button>
-                <button
-                  className="danger-button cursor-pointer inline-flex items-center gap-1"
-                  type="button"
-                  onClick={() => removeGoal(goal.id)}
-                >
-                  <Trash2 size={13} />
-                  <span>Delete</span>
-                </button>
-              </div>
-            </article>
+            <GoalCard
+              key={goal.id}
+              goal={goal}
+              linked={linked}
+              workedMins={workedMins}
+              onEdit={editGoal}
+              onDelete={removeGoal}
+            />
           );
         })}
       </div>
     </section>
   );
 }
+
+// ── GoalCard Component ────────────────────────────────────────
+
+interface GoalCardProps {
+  goal: WeeklyGoal;
+  linked: Todo[];
+  workedMins: number;
+  onEdit: (goal: WeeklyGoal) => void;
+  onDelete: (id: string) => void;
+}
+
+const GoalCard = React.memo(function GoalCard({ goal, linked, workedMins, onEdit, onDelete }: GoalCardProps) {
+  const targetMins = (goal.totalHours ?? 0) * 60;
+  const focusPct = targetMins > 0 ? Math.min(100, Math.round((workedMins / targetMins) * 100)) : null;
+  
+  const fmtMins = useCallback((m: number) => {
+    return m < 60 ? `${m}m` : `${Math.floor(m / 60)}h ${m % 60 > 0 ? `${m % 60}m` : ""}`.trim();
+  }, []);
+
+  return (
+    <article className="rounded-lg border border-app-line bg-app-panel p-5 transition-all duration-200 hover:shadow-sm">
+      <div className="flex items-start justify-between gap-3 mb-3">
+        <div className="min-w-0">
+          <h3 className="font-semibold text-base break-words text-zinc-200">{goal.title}</h3>
+          <p className="text-xs text-zinc-500 mt-0.5">
+            {fmtDate(goal.startDate)} → {fmtDate(goal.endDate)}
+          </p>
+        </div>
+        <span className={`shrink-0 rounded-full border px-2.5 py-1 text-xs font-semibold ${STATUS_COLORS[goal.status]}`}>
+          {STATUS_LABELS[goal.status]}
+        </span>
+      </div>
+      {goal.description && <p className="text-sm text-zinc-400 mb-3">{goal.description}</p>}
+
+      {/* Task completion progress */}
+      <div className="mb-3">
+        <div className="mb-1.5 flex justify-between text-xs text-zinc-400">
+          <span>Task progress</span>
+          <span>{goal.completionPercentage}%</span>
+        </div>
+        <div className="h-2 overflow-hidden rounded-full bg-app-soft">
+          <div
+            className="h-full rounded-full bg-app-accent transition-all duration-500"
+            style={{ width: `${goal.completionPercentage}%` }}
+          />
+        </div>
+        <p className="mt-1 text-xs text-zinc-500">
+          {linked.filter(t => t.completed).length} / {linked.length} tasks done
+        </p>
+      </div>
+
+      {/* Focus hours progress */}
+      {focusPct !== null && (
+        <div className="mb-3">
+          <div className="mb-1.5 flex justify-between text-xs text-zinc-400">
+            <span className="flex items-center gap-1">🍅 Focus time</span>
+            <span>
+              {fmtMins(workedMins)} / {goal.totalHours}h{" "}
+              <span className="text-app-accent font-semibold ml-1">{focusPct}%</span>
+            </span>
+          </div>
+          <div className="h-2 overflow-hidden rounded-full bg-app-soft">
+            <div
+              className="h-full rounded-full transition-all duration-500"
+              style={{
+                width: `${focusPct}%`,
+                background: focusPct >= 100 ? "#4ade80" : "#60a5fa",
+              }}
+            />
+          </div>
+        </div>
+      )}
+
+      {goal.review && (
+        <div className="mb-3 rounded-md bg-app-soft px-3 py-2 text-xs text-zinc-400 italic">
+          &ldquo;{goal.review}&rdquo;
+        </div>
+      )}
+
+      <div className="flex gap-2 border-t border-app-line/20 pt-4 mt-4">
+        <button className="secondary-button cursor-pointer" type="button" onClick={() => onEdit(goal)}>
+          Edit
+        </button>
+        <button
+          className="danger-button cursor-pointer inline-flex items-center gap-1"
+          type="button"
+          onClick={() => onDelete(goal.id)}
+        >
+          <Trash2 size={13} />
+          <span>Delete</span>
+        </button>
+      </div>
+    </article>
+  );
+});

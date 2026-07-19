@@ -80,7 +80,7 @@ export default function SettingsPage() {
           <div className="flex justify-between py-1">
             <dt className="text-zinc-400">Database Engine</dt>
             <dd className="text-green-400 font-semibold flex items-center gap-1.5">
-              <span>Supabase / Postgres</span>
+              <span>MongoDB</span>
               <span className="h-2 w-2 rounded-full bg-green-500 animate-ping" />
             </dd>
           </div>

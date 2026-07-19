@@ -1,22 +1,14 @@
 "use client";
 
-import React, { createContext, useContext, useState, useEffect, useCallback } from "react";
+import React, { createContext, useContext, useState, useEffect, useCallback, useMemo } from "react";
 import {
-  getRecentTodos,
-  getHistoryTodos,
-  addTodo,
   updateTodo,
   deleteTodo,
-  getWeeklyGoals,
-  addWeeklyGoal,
-  updateWeeklyGoal,
   deleteWeeklyGoal,
   recalcGoalCompletion,
-  getRecentPomodoroSessions,
-  getGoalWorkedMinutes,
+  getDashboardData,
   type Todo,
   type WeeklyGoal,
-  type GoalStatus,
   type PomodoroSession,
 } from "@/lib/db";
 
@@ -70,34 +62,10 @@ interface DashboardContextType {
   setError: (err: string | null) => void;
   fetchAll: () => Promise<void>;
   
-  // Tasks state
-  draft: Draft;
-  setDraft: React.Dispatch<React.SetStateAction<Draft>>;
-  editingId: string | null;
-  setEditingId: React.Dispatch<React.SetStateAction<string | null>>;
-  dropTarget: "open" | "completed" | null;
-  setDropTarget: React.Dispatch<React.SetStateAction<"open" | "completed" | null>>;
-  
-  // Tasks handlers
-  saveTodo: (e: React.FormEvent<HTMLFormElement>) => Promise<void>;
-  editTodo: (todo: Todo) => void;
+  // Handlers
   moveTodo: (id: string, completed: boolean) => Promise<void>;
   removeTodo: (id: string) => Promise<void>;
-  resetForm: () => void;
-  
-  // Goals state
-  goalDraft: GoalDraft;
-  setGoalDraft: React.Dispatch<React.SetStateAction<GoalDraft>>;
-  editingGoalId: string | null;
-  setEditingGoalId: React.Dispatch<React.SetStateAction<string | null>>;
-  showGoalForm: boolean;
-  setShowGoalForm: React.Dispatch<React.SetStateAction<boolean>>;
-  
-  // Goals handlers
-  saveGoal: (e: React.FormEvent<HTMLFormElement>) => Promise<void>;
-  editGoal: (goal: WeeklyGoal) => void;
   removeGoal: (id: string) => Promise<void>;
-  resetGoalForm: () => void;
 }
 
 const DashboardContext = createContext<DashboardContextType | undefined>(undefined);
@@ -122,16 +90,6 @@ export default function DashboardProvider({
   const [error, setError] = useState<string | null>(null);
   const [pomodoroSessions, setPomodoroSessions] = useState<PomodoroSession[]>([]);
   const [goalWorkedMinutes, setGoalWorkedMinutes] = useState<Record<string, number>>({});
-  
-  // Tasks state
-  const [draft, setDraft] = useState<Draft>(blankDraft);
-  const [editingId, setEditingId] = useState<string | null>(null);
-  const [dropTarget, setDropTarget] = useState<"open" | "completed" | null>(null);
-
-  // Goals state
-  const [goalDraft, setGoalDraft] = useState<GoalDraft>(blankGoalDraft);
-  const [editingGoalId, setEditingGoalId] = useState<string | null>(null);
-  const [showGoalForm, setShowGoalForm] = useState(false);
 
   // Load theme and profile-icon from localStorage
   useEffect(() => {
@@ -151,38 +109,25 @@ export default function DashboardProvider({
     window.localStorage.setItem("app-theme", theme);
   }, [theme]);
 
-  const toggleTheme = () => {
+  const toggleTheme = useCallback(() => {
     setTheme(prev => (prev === "dark" ? "light" : "dark"));
-  };
+  }, []);
 
-  const setProfileIcon = (icon: string) => {
+  const setProfileIcon = useCallback((icon: string) => {
     setProfileIconRaw(icon);
     window.localStorage.setItem("profile-icon", icon);
-  };
+  }, []);
 
+  // Consolidated server actions fetch
   const fetchAll = useCallback(async () => {
     try {
-      const [recent, history, goalList] = await Promise.all([
-        getRecentTodos(userId),
-        getHistoryTodos(userId),
-        getWeeklyGoals(userId),
-      ]);
-      setTodos(recent);
-      setHistoryTodos(history);
-      setGoals(goalList);
+      const data = await getDashboardData(userId);
+      setTodos(data.todos);
+      setHistoryTodos(data.historyTodos);
+      setGoals(data.goals);
+      setPomodoroSessions(data.pomodoroSessions);
+      setGoalWorkedMinutes(data.goalWorkedMinutes);
       setError(null);
-
-      // Pomodoro sessions
-      try {
-        const sessions = await getRecentPomodoroSessions(userId);
-        setPomodoroSessions(sessions);
-        if (goalList.length > 0) {
-          const entries = await Promise.all(
-            goalList.map(async g => [g.id, await getGoalWorkedMinutes(userId, g.id)] as [string, number])
-          );
-          setGoalWorkedMinutes(Object.fromEntries(entries));
-        }
-      } catch { /* pomodoro_sessions table not yet created — ignore */ }
     } catch (e) {
       setError(e instanceof Error ? e.message : "Failed to load data");
     } finally {
@@ -195,58 +140,7 @@ export default function DashboardProvider({
   }, [fetchAll]);
 
   // Tasks handlers
-  const resetForm = () => {
-    setDraft(blankDraft());
-    setEditingId(null);
-  };
-
-  const saveTodo = async (e: React.FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    const title = draft.title.trim();
-    const description = draft.description?.trim();
-    if (!title) return;
-    try {
-      if (editingId) {
-        const current = todos.find(t => t.id === editingId);
-        await updateTodo(userId, editingId, {
-          title,
-          description,
-          dueDate: draft.dueDate,
-          weeklyGoalId: draft.weeklyGoalId,
-          completedAt: current?.completed ? (current.completedAt ?? Date.now()) : undefined,
-        });
-        if (draft.weeklyGoalId) await recalcGoalCompletion(userId, draft.weeklyGoalId);
-      } else {
-        await addTodo(userId, {
-          id: crypto.randomUUID(),
-          title,
-          description,
-          createdAt: Date.now(),
-          dueDate: draft.dueDate || startOfToday(),
-          completedAt: undefined,
-          completed: false,
-          weeklyGoalId: draft.weeklyGoalId,
-        });
-        if (draft.weeklyGoalId) await recalcGoalCompletion(userId, draft.weeklyGoalId);
-      }
-      resetForm();
-      await fetchAll();
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Failed to save task");
-    }
-  };
-
-  const editTodo = (todo: Todo) => {
-    setEditingId(todo.id);
-    setDraft({
-      title: todo.title,
-      description: todo.description ?? "",
-      dueDate: todo.dueDate,
-      weeklyGoalId: todo.weeklyGoalId,
-    });
-  };
-
-  const moveTodo = async (id: string, completed: boolean) => {
+  const moveTodo = useCallback(async (id: string, completed: boolean) => {
     try {
       const todo = todos.find(t => t.id === id);
       await updateTodo(userId, id, {
@@ -258,9 +152,9 @@ export default function DashboardProvider({
     } catch (e) {
       setError(e instanceof Error ? e.message : "Failed to update task status");
     }
-  };
+  }, [userId, todos, fetchAll]);
 
-  const removeTodo = async (id: string) => {
+  const removeTodo = useCallback(async (id: string) => {
     try {
       const todo = todos.find(t => t.id === id);
       await deleteTodo(userId, id);
@@ -269,124 +163,63 @@ export default function DashboardProvider({
     } catch (e) {
       setError(e instanceof Error ? e.message : "Failed to delete task");
     }
-  };
+  }, [userId, todos, fetchAll]);
 
   // Goals handlers
-  const resetGoalForm = () => {
-    setGoalDraft(blankGoalDraft());
-    setEditingGoalId(null);
-    setShowGoalForm(false);
-  };
-
-  const saveGoal = async (e: React.FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    const title = goalDraft.title.trim();
-    if (!title) return;
-    try {
-      if (editingGoalId) {
-        await updateWeeklyGoal(userId, editingGoalId, {
-          title,
-          description: goalDraft.description?.trim(),
-          startDate: goalDraft.startDate,
-          endDate: goalDraft.endDate,
-          totalHours: goalDraft.totalHours,
-          status: goalDraft.status,
-          review: goalDraft.review?.trim(),
-        });
-      } else {
-        const now = Date.now();
-        await addWeeklyGoal(userId, {
-          id: crypto.randomUUID(),
-          title,
-          description: goalDraft.description?.trim(),
-          startDate: goalDraft.startDate,
-          endDate: goalDraft.endDate,
-          totalHours: goalDraft.totalHours,
-          status: goalDraft.status,
-          completionPercentage: 0,
-          review: goalDraft.review?.trim(),
-          createdAt: now,
-          updatedAt: now,
-        });
-      }
-      resetGoalForm();
-      await fetchAll();
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Failed to save goal");
-    }
-  };
-
-  const editGoal = (goal: WeeklyGoal) => {
-    setEditingGoalId(goal.id);
-    setGoalDraft({
-      title: goal.title,
-      description: goal.description ?? "",
-      startDate: goal.startDate,
-      endDate: goal.endDate,
-      totalHours: goal.totalHours,
-      status: goal.status,
-      review: goal.review ?? "",
-    });
-    setShowGoalForm(true);
-  };
-
-  const removeGoal = async (id: string) => {
+  const removeGoal = useCallback(async (id: string) => {
     try {
       await deleteWeeklyGoal(userId, id);
       await fetchAll();
     } catch (e) {
       setError(e instanceof Error ? e.message : "Failed to delete goal");
     }
-  };
+  }, [userId, fetchAll]);
+
+  const contextValue = useMemo(() => ({
+    userId,
+    userEmail,
+    userName,
+    theme,
+    setTheme,
+    toggleTheme,
+    profileIcon,
+    setProfileIcon,
+    todos,
+    setTodos,
+    historyTodos,
+    goals,
+    pomodoroSessions,
+    goalWorkedMinutes,
+    loading,
+    error,
+    setError,
+    fetchAll,
+    moveTodo,
+    removeTodo,
+    removeGoal,
+  }), [
+    userId,
+    userEmail,
+    userName,
+    theme,
+    toggleTheme,
+    profileIcon,
+    setProfileIcon,
+    todos,
+    historyTodos,
+    goals,
+    pomodoroSessions,
+    goalWorkedMinutes,
+    loading,
+    error,
+    fetchAll,
+    moveTodo,
+    removeTodo,
+    removeGoal,
+  ]);
 
   return (
-    <DashboardContext.Provider
-      value={{
-        userId,
-        userEmail,
-        userName,
-        theme,
-        setTheme,
-        toggleTheme,
-        profileIcon,
-        setProfileIcon,
-        todos,
-        setTodos,
-        historyTodos,
-        goals,
-        pomodoroSessions,
-        goalWorkedMinutes,
-        loading,
-        error,
-        setError,
-        fetchAll,
-        
-        // Tasks
-        draft,
-        setDraft,
-        editingId,
-        setEditingId,
-        dropTarget,
-        setDropTarget,
-        saveTodo,
-        editTodo,
-        moveTodo,
-        removeTodo,
-        resetForm,
-        
-        // Goals
-        goalDraft,
-        setGoalDraft,
-        editingGoalId,
-        setEditingGoalId,
-        showGoalForm,
-        setShowGoalForm,
-        saveGoal,
-        editGoal,
-        removeGoal,
-        resetGoalForm,
-      }}
-    >
+    <DashboardContext.Provider value={contextValue}>
       {children}
     </DashboardContext.Provider>
   );
