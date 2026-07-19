@@ -4,6 +4,7 @@ import React, { useMemo, useState, useCallback } from "react";
 import { useDashboard, toDateLocal, fromDateLocal, fmtDate, blankGoalDraft, type GoalDraft } from "../dashboard-provider";
 import { Plus, Trash2, Pencil } from "lucide-react";
 import { type WeeklyGoal, type GoalStatus, addWeeklyGoal, updateWeeklyGoal, type Todo } from "@/lib/db";
+import toast from "react-hot-toast";
 
 const STATUS_LABELS: Record<GoalStatus, string> = {
   active: "Active",
@@ -32,6 +33,7 @@ export default function GoalsPage() {
   const [goalDraft, setGoalDraft] = useState<GoalDraft>(blankGoalDraft);
   const [editingGoalId, setEditingGoalId] = useState<string | null>(null);
   const [showGoalForm, setShowGoalForm] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
 
   const allTodos = useMemo(() => {
     return [...todos, ...historyTodos];
@@ -61,9 +63,11 @@ export default function GoalsPage() {
     e.preventDefault();
     const title = goalDraft.title.trim();
     if (!title) return;
+    setIsSaving(true);
+    const isEditing = !!editingGoalId;
     try {
-      if (editingGoalId) {
-        await updateWeeklyGoal(userId, editingGoalId, {
+      if (isEditing) {
+        await updateWeeklyGoal(userId, editingGoalId!, {
           title,
           description: goalDraft.description?.trim(),
           startDate: goalDraft.startDate,
@@ -72,6 +76,7 @@ export default function GoalsPage() {
           status: goalDraft.status,
           review: goalDraft.review?.trim(),
         });
+        toast.success("Goal updated");
       } else {
         const now = Date.now();
         await addWeeklyGoal(userId, {
@@ -87,11 +92,15 @@ export default function GoalsPage() {
           createdAt: now,
           updatedAt: now,
         });
+        toast.success("Goal created");
       }
       resetGoalForm();
       await fetchAll();
     } catch (e) {
       setError(e instanceof Error ? e.message : "Failed to save goal");
+      toast.error(isEditing ? "Failed to update goal" : "Failed to create goal");
+    } finally {
+      setIsSaving(false);
     }
   }, [userId, goalDraft, editingGoalId, resetGoalForm, fetchAll, setError]);
 
@@ -194,9 +203,22 @@ export default function GoalsPage() {
               rows={3}
             />
           </label>
-          <button className="primary-button mt-2 w-full cursor-pointer flex items-center gap-2 justify-center" type="submit">
-            <Pencil size={16} />
-            <span>{editingGoalId ? "Save changes" : "Create goal"}</span>
+          <button
+            className="primary-button mt-2 w-full cursor-pointer flex items-center gap-2 justify-center disabled:opacity-75 disabled:cursor-not-allowed"
+            type="submit"
+            disabled={isSaving}
+          >
+            {isSaving ? (
+              <>
+                <span className="h-4 w-4 border-2 border-t-transparent border-white rounded-full animate-spin" />
+                <span>{editingGoalId ? "Saving..." : "Creating..."}</span>
+              </>
+            ) : (
+              <>
+                <Pencil size={16} />
+                <span>{editingGoalId ? "Save changes" : "Create goal"}</span>
+              </>
+            )}
           </button>
         </form>
       )}

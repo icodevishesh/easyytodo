@@ -11,6 +11,7 @@ import {
   type WeeklyGoal,
   type PomodoroSession,
 } from "@/lib/db";
+import toast from "react-hot-toast";
 
 export type Draft = Pick<Todo, "title" | "description" | "dueDate" | "weeklyGoalId">;
 export type GoalDraft = Pick<WeeklyGoal, "title" | "description" | "startDate" | "endDate" | "totalHours" | "status" | "review">;
@@ -141,8 +142,14 @@ export default function DashboardProvider({
 
   // Tasks handlers
   const moveTodo = useCallback(async (id: string, completed: boolean) => {
+    const originalTodos = [...todos];
+    // Optimistic update
+    setTodos(prev => prev.map(t => t.id === id ? { ...t, completed, completedAt: completed ? Date.now() : undefined } : t));
+    const label = completed ? "Task completed!" : "Task marked incomplete";
+    toast.success(label);
+
     try {
-      const todo = todos.find(t => t.id === id);
+      const todo = originalTodos.find(t => t.id === id);
       await updateTodo(userId, id, {
         completed,
         completedAt: completed ? Date.now() : undefined,
@@ -150,30 +157,44 @@ export default function DashboardProvider({
       if (todo?.weeklyGoalId) await recalcGoalCompletion(userId, todo.weeklyGoalId);
       await fetchAll();
     } catch (e) {
+      setTodos(originalTodos);
       setError(e instanceof Error ? e.message : "Failed to update task status");
+      toast.error("Failed to update task status");
     }
-  }, [userId, todos, fetchAll]);
+  }, [userId, todos, setTodos, fetchAll]);
 
   const removeTodo = useCallback(async (id: string) => {
+    const originalTodos = [...todos];
+    setTodos(prev => prev.filter(t => t.id !== id));
+    toast.success("Task deleted");
+
     try {
-      const todo = todos.find(t => t.id === id);
+      const todo = originalTodos.find(t => t.id === id);
       await deleteTodo(userId, id);
       if (todo?.weeklyGoalId) await recalcGoalCompletion(userId, todo.weeklyGoalId);
       await fetchAll();
     } catch (e) {
+      setTodos(originalTodos);
       setError(e instanceof Error ? e.message : "Failed to delete task");
+      toast.error("Failed to delete task");
     }
-  }, [userId, todos, fetchAll]);
+  }, [userId, todos, setTodos, fetchAll]);
 
   // Goals handlers
   const removeGoal = useCallback(async (id: string) => {
+    const originalGoals = [...goals];
+    setGoals(prev => prev.filter(g => g.id !== id));
+    toast.success("Goal deleted");
+
     try {
       await deleteWeeklyGoal(userId, id);
       await fetchAll();
     } catch (e) {
+      setGoals(originalGoals);
       setError(e instanceof Error ? e.message : "Failed to delete goal");
+      toast.error("Failed to delete goal");
     }
-  }, [userId, fetchAll]);
+  }, [userId, goals, setGoals, fetchAll]);
 
   const contextValue = useMemo(() => ({
     userId,

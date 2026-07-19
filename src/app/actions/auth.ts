@@ -29,32 +29,42 @@ export async function signUp(
     return { error: "Password must be at least 6 characters." };
   }
 
-  const db = (await getDb()) as any;
-  
-  // Check if user already exists
-  const existingUser = await db.collection("users").findOne({ email });
-  if (existingUser) {
-    return { error: "An account with this email already exists." };
+  let success = false;
+  try {
+    const db = (await getDb()) as any;
+    
+    // Check if user already exists
+    const existingUser = await db.collection("users").findOne({ email });
+    if (existingUser) {
+      return { error: "An account with this email already exists." };
+    }
+
+    // Create new user
+    const userId = crypto.randomUUID();
+    const hashedPassword = bcrypt.hashSync(password, 10);
+    const now = Date.now();
+
+    await db.collection("users").insertOne({
+      _id: userId,
+      name,
+      email,
+      password: hashedPassword,
+      createdAt: now,
+      updatedAt: now,
+    });
+
+    // Create session
+    await createSession(userId, email, name);
+    success = true;
+  } catch (err) {
+    console.error("Sign up error:", err);
+    return { error: err instanceof Error ? err.message : "An unexpected error occurred during signup." };
   }
 
-  // Create new user
-  const userId = crypto.randomUUID();
-  const hashedPassword = bcrypt.hashSync(password, 10);
-  const now = Date.now();
-
-  await db.collection("users").insertOne({
-    _id: userId,
-    name,
-    email,
-    password: hashedPassword,
-    createdAt: now,
-    updatedAt: now,
-  });
-
-  // Create session
-  await createSession(userId, email, name);
-
-  redirect("/");
+  if (success) {
+    redirect("/");
+  }
+  return null;
 }
 
 // ── Sign In ───────────────────────────────────────────────────
@@ -70,22 +80,32 @@ export async function signIn(
     return { error: "Email and password are required." };
   }
 
-  const db = (await getDb()) as any;
-  const user = await db.collection("users").findOne({ email });
+  let success = false;
+  try {
+    const db = (await getDb()) as any;
+    const user = await db.collection("users").findOne({ email });
 
-  if (!user || !user.password) {
-    return { error: "Incorrect email or password." };
+    if (!user || !user.password) {
+      return { error: "Incorrect email or password." };
+    }
+
+    const isPasswordValid = bcrypt.compareSync(password, user.password);
+    if (!isPasswordValid) {
+      return { error: "Incorrect email or password." };
+    }
+
+    // Create session
+    await createSession(user._id, user.email, user.name);
+    success = true;
+  } catch (err) {
+    console.error("Sign in error:", err);
+    return { error: err instanceof Error ? err.message : "An unexpected database or network error occurred." };
   }
 
-  const isPasswordValid = bcrypt.compareSync(password, user.password);
-  if (!isPasswordValid) {
-    return { error: "Incorrect email or password." };
+  if (success) {
+    redirect("/");
   }
-
-  // Create session
-  await createSession(user._id, user.email, user.name);
-
-  redirect("/");
+  return null;
 }
 
 // ── Sign Out ──────────────────────────────────────────────────
@@ -107,34 +127,39 @@ export async function forgotPassword(
     return { error: "Email is required." };
   }
 
-  const db = (await getDb()) as any;
-  const user = await db.collection("users").findOne({ email });
+  try {
+    const db = (await getDb()) as any;
+    const user = await db.collection("users").findOne({ email });
 
-  if (!user) {
-    // Return standard message to prevent enumeration
+    if (!user) {
+      // Return standard message to prevent enumeration
+      return {
+        info: "If that email exists, we sent a password reset link. Click it to reset your password.",
+      };
+    }
+
+    // Generate short-lived reset token (valid for 15 mins)
+    const expiresAt = new Date(Date.now() + 15 * 60 * 1000);
+    const resetToken = await encrypt({ userId: user._id, email: user.email, purpose: "password_reset", expires: expiresAt.getTime() });
+
+    const cookieStore = await cookies();
+    cookieStore.set("reset_token", resetToken, {
+      httpOnly: true,
+      secure: process.env.NODE_ENV === "production",
+      sameSite: "lax",
+      expires: expiresAt,
+      path: "/",
+    });
+
+    console.log(`\n🔑  [DEMO ONLY] Password Reset Link: /reset-password\n`);
+
     return {
-      info: "If that email exists, we sent a password reset link. Click it to reset your password.",
+      info: "Demo Reset link generated! You can now navigate to /reset-password directly to set a new password.",
     };
+  } catch (err) {
+    console.error("Forgot password error:", err);
+    return { error: err instanceof Error ? err.message : "An unexpected database/network error occurred." };
   }
-
-  // Generate short-lived reset token (valid for 15 mins)
-  const expiresAt = new Date(Date.now() + 15 * 60 * 1000);
-  const resetToken = await encrypt({ userId: user._id, email: user.email, purpose: "password_reset", expires: expiresAt.getTime() });
-
-  const cookieStore = await cookies();
-  cookieStore.set("reset_token", resetToken, {
-    httpOnly: true,
-    secure: process.env.NODE_ENV === "production",
-    sameSite: "lax",
-    expires: expiresAt,
-    path: "/",
-  });
-
-  console.log(`\n🔑  [DEMO ONLY] Password Reset Link: /reset-password\n`);
-
-  return {
-    info: "Demo Reset link generated! You can now navigate to /reset-password directly to set a new password.",
-  };
 }
 
 // ── Reset Password ───────────────────────────────────────────
@@ -158,33 +183,43 @@ export async function resetPassword(
     return { error: "Passwords do not match." };
   }
 
-  const cookieStore = await cookies();
-  const resetToken = cookieStore.get("reset_token")?.value;
-  if (!resetToken) {
-    return { error: "Reset token expired or invalid. Please try again." };
+  let success = false;
+  try {
+    const cookieStore = await cookies();
+    const resetToken = cookieStore.get("reset_token")?.value;
+    if (!resetToken) {
+      return { error: "Reset token expired or invalid. Please try again." };
+    }
+
+    const payload = await decrypt(resetToken);
+    if (!payload || payload.purpose !== "password_reset") {
+      return { error: "Invalid reset token." };
+    }
+
+    const db = (await getDb()) as any;
+    const hashedPassword = bcrypt.hashSync(password, 10);
+
+    await db.collection("users").updateOne(
+      { _id: payload.userId },
+      { $set: { password: hashedPassword, updatedAt: Date.now() } }
+    );
+
+    // Delete the reset token cookie
+    cookieStore.delete("reset_token");
+
+    // Sign the user in directly after resetting password
+    const user = await db.collection("users").findOne({ _id: payload.userId });
+    if (user) {
+      await createSession(user._id, user.email, user.name);
+    }
+    success = true;
+  } catch (err) {
+    console.error("Reset password error:", err);
+    return { error: err instanceof Error ? err.message : "An unexpected error occurred during password reset." };
   }
 
-  const payload = await decrypt(resetToken);
-  if (!payload || payload.purpose !== "password_reset") {
-    return { error: "Invalid reset token." };
+  if (success) {
+    redirect("/");
   }
-
-  const db = (await getDb()) as any;
-  const hashedPassword = bcrypt.hashSync(password, 10);
-
-  await db.collection("users").updateOne(
-    { _id: payload.userId },
-    { $set: { password: hashedPassword, updatedAt: Date.now() } }
-  );
-
-  // Delete the reset token cookie
-  cookieStore.delete("reset_token");
-
-  // Sign the user in directly after resetting password
-  const user = await db.collection("users").findOne({ _id: payload.userId });
-  if (user) {
-    await createSession(user._id, user.email, user.name);
-  }
-
-  redirect("/");
+  return null;
 }

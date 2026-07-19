@@ -4,11 +4,13 @@ import React, { useMemo, useState, useCallback } from "react";
 import { useDashboard, toDatetimeLocal, fromDatetimeLocal, startOfToday, fmt, blankDraft, type Draft } from "@/app/(dashboard)/dashboard-provider";
 import { Clipboard, Pencil, ClipboardPen, ClipboardCheck, AlertCircle, CheckCheck, X } from "lucide-react";
 import { type Todo, addTodo, updateTodo, recalcGoalCompletion } from "@/lib/db";
+import toast from "react-hot-toast";
   
 export default function TasksPage() {
   const {
     userId,
     todos,
+    setTodos,
     goals,
     loading,
     setError,
@@ -20,6 +22,7 @@ export default function TasksPage() {
   const [draft, setDraft] = useState<Draft>(blankDraft);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [dropTarget, setDropTarget] = useState<"open" | "completed" | null>(null);
+  const [isSaving, setIsSaving] = useState(false);
 
   const [now] = useState(() => Date.now());
 
@@ -51,9 +54,43 @@ export default function TasksPage() {
     const title = draft.title.trim();
     const description = draft.description?.trim();
     if (!title) return;
+
+    setIsSaving(true);
+
+    const originalTodos = [...todos];
+    let optimisticTodo: Todo | null = null;
+
+    if (editingId) {
+      const current = todos.find(t => t.id === editingId);
+      if (current) {
+        optimisticTodo = {
+          ...current,
+          title,
+          description,
+          dueDate: draft.dueDate,
+          weeklyGoalId: draft.weeklyGoalId,
+        };
+        setTodos(prev => prev.map(t => t.id === editingId ? optimisticTodo! : t));
+      }
+    } else {
+      optimisticTodo = {
+        id: crypto.randomUUID(),
+        title,
+        description: description || undefined,
+        createdAt: Date.now(),
+        dueDate: draft.dueDate || startOfToday(),
+        completed: false,
+        weeklyGoalId: draft.weeklyGoalId,
+        pomodoroCount: 0,
+      };
+      setTodos(prev => [optimisticTodo!, ...prev]);
+    }
+
+    const isEditing = !!editingId;
+
     try {
-      if (editingId) {
-        const current = todos.find(t => t.id === editingId);
+      if (isEditing) {
+        const current = originalTodos.find(t => t.id === editingId);
         await updateTodo(userId, editingId, {
           title,
           description,
@@ -62,25 +99,22 @@ export default function TasksPage() {
           completedAt: current?.completed ? (current.completedAt ?? Date.now()) : undefined,
         });
         if (draft.weeklyGoalId) await recalcGoalCompletion(userId, draft.weeklyGoalId);
+        toast.success("Task updated");
       } else {
-        await addTodo(userId, {
-          id: crypto.randomUUID(),
-          title,
-          description,
-          createdAt: Date.now(),
-          dueDate: draft.dueDate || startOfToday(),
-          completedAt: undefined,
-          completed: false,
-          weeklyGoalId: draft.weeklyGoalId,
-        });
+        await addTodo(userId, optimisticTodo!);
         if (draft.weeklyGoalId) await recalcGoalCompletion(userId, draft.weeklyGoalId);
+        toast.success("Task created");
       }
       resetForm();
       await fetchAll();
     } catch (e) {
+      setTodos(originalTodos);
       setError(e instanceof Error ? e.message : "Failed to save task");
+      toast.error(isEditing ? "Failed to update task" : "Failed to create task");
+    } finally {
+      setIsSaving(false);
     }
-  }, [userId, todos, draft, editingId, resetForm, fetchAll, setError]);
+  }, [userId, todos, setTodos, draft, editingId, resetForm, fetchAll, setError]);
 
   const onDrop = useCallback(async (e: React.DragEvent<HTMLElement>, completed: boolean) => {
     e.preventDefault();
@@ -158,11 +192,21 @@ export default function TasksPage() {
           </label>
         )}
         <button
-          className="primary-button hover:brightness-125 mt-3 w-full cursor-pointer flex items-center gap-2 justify-center"
+          className="primary-button hover:brightness-125 mt-3 w-full cursor-pointer flex items-center gap-2 justify-center disabled:opacity-75 disabled:cursor-not-allowed"
           type="submit"
+          disabled={isSaving}
         >
-          <Pencil size={16} />
-          <span>{editingId ? "Save changes" : "Create task"}</span>
+          {isSaving ? (
+            <>
+              <span className="h-4 w-4 border-2 border-t-transparent border-white rounded-full animate-spin" />
+              <span>{editingId ? "Saving..." : "Creating..."}</span>
+            </>
+          ) : (
+            <>
+              <Pencil size={16} />
+              <span>{editingId ? "Save changes" : "Create task"}</span>
+            </>
+          )}
         </button>
       </form>
 

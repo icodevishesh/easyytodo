@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useDashboard } from "./dashboard-provider";
 import { signOut } from "@/app/actions/auth";
+import toast from "react-hot-toast";
 import {
   Panda,
   ClipboardPen,
@@ -78,6 +79,7 @@ export default function DashboardLayoutUI({
 
   const handleSignOut = async (e: React.FormEvent) => {
     e.preventDefault();
+    toast.success("Signed out successfully");
     await signOut();
   };
 

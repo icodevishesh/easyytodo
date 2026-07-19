@@ -1,16 +1,25 @@
 "use client";
 
-import { useActionState } from "react";
+import { useActionState, useEffect } from "react";
 import Link from "next/link";
 import { Panda } from "lucide-react";
 import { signUp, type AuthState } from "@/app/actions/auth";
 import PasswordInput from "@/app/components/PasswordInput";
+import toast from "react-hot-toast";
 
 export default function SignupPage() {
   const [state, action, pending] = useActionState<AuthState, FormData>(
     signUp,
     null
   );
+
+  useEffect(() => {
+    if (state?.error) {
+      toast.error(state.error);
+    } else if (state?.info) {
+      toast.success(state.info);
+    }
+  }, [state]);
 
   return (
     <div className="flex min-h-screen items-center justify-center bg-app-bg px-4">
