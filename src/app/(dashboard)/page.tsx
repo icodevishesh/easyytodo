@@ -1,20 +1,22 @@
 "use client";
 
 import React, { useMemo, useState, useCallback } from "react";
-import { useDashboard, toDatetimeLocal, fromDatetimeLocal, startOfToday, fmt, blankDraft, type Draft } from "@/app/(dashboard)/dashboard-provider";
-import { Clipboard, Pencil, ClipboardPen, ClipboardCheck, AlertCircle, CheckCheck, X } from "lucide-react";
-import { type Todo, addTodo, updateTodo, recalcGoalCompletion } from "@/lib/db";
+import { useDashboard, toDatetimeLocal, fromDatetimeLocal, startOfToday, fmt, blankDraft, CATEGORY_LABELS, CATEGORY_COLORS, TODO_CATEGORIES, type Draft } from "@/app/(dashboard)/dashboard-provider";
+import { Clipboard, Pencil, ClipboardPen, ClipboardCheck, AlertCircle, CheckCheck, X, ChevronLeft, ChevronRight } from "lucide-react";
+import { type Todo, type TodoCategory, addTodo, updateTodo, recalcGoalCompletion } from "@/lib/db";
 import toast from "react-hot-toast";
-  
+
+const PAGE_SIZE = 5;
+
 export default function TasksPage() {
   const {
     userId,
     todos,
     setTodos,
     goals,
+    setGoals,
     loading,
     setError,
-    fetchAll,
     moveTodo,
     removeTodo,
   } = useDashboard();
@@ -23,7 +25,8 @@ export default function TasksPage() {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [dropTarget, setDropTarget] = useState<"open" | "completed" | null>(null);
   const [isSaving, setIsSaving] = useState(false);
-
+  const [openPage, setOpenPage] = useState(0);
+  const [completedPage, setCompletedPage] = useState(0);
   const [now] = useState(() => Date.now());
 
   const openTodos = useMemo(() => {
@@ -33,6 +36,25 @@ export default function TasksPage() {
   const completedTodos = useMemo(() => {
     return todos.filter(t => t.completed);
   }, [todos]);
+
+  const openTotalPages = Math.max(1, Math.ceil(openTodos.length / PAGE_SIZE));
+  const completedTotalPages = Math.max(1, Math.ceil(completedTodos.length / PAGE_SIZE));
+  const openPageClamped = Math.min(openPage, openTotalPages - 1);
+  const completedPageClamped = Math.min(completedPage, completedTotalPages - 1);
+
+  const pagedOpenTodos = useMemo(
+    () => openTodos.slice(openPageClamped * PAGE_SIZE, openPageClamped * PAGE_SIZE + PAGE_SIZE),
+    [openTodos, openPageClamped]
+  );
+  const pagedCompletedTodos = useMemo(
+    () => completedTodos.slice(completedPageClamped * PAGE_SIZE, completedPageClamped * PAGE_SIZE + PAGE_SIZE),
+    [completedTodos, completedPageClamped]
+  );
+
+  const handlePrevOpen = useCallback(() => setOpenPage(p => Math.max(0, p - 1)), []);
+  const handleNextOpen = useCallback(() => setOpenPage(p => p + 1), []);
+  const handlePrevCompleted = useCallback(() => setCompletedPage(p => Math.max(0, p - 1)), []);
+  const handleNextCompleted = useCallback(() => setCompletedPage(p => p + 1), []);
 
   const resetForm = useCallback(() => {
     setDraft(blankDraft());
@@ -46,6 +68,7 @@ export default function TasksPage() {
       description: todo.description ?? "",
       dueDate: todo.dueDate,
       weeklyGoalId: todo.weeklyGoalId,
+      category: todo.category,
     });
   }, []);
 
@@ -69,6 +92,7 @@ export default function TasksPage() {
           description,
           dueDate: draft.dueDate,
           weeklyGoalId: draft.weeklyGoalId,
+          category: draft.category,
         };
         setTodos(prev => prev.map(t => t.id === editingId ? optimisticTodo! : t));
       }
@@ -81,6 +105,7 @@ export default function TasksPage() {
         dueDate: draft.dueDate || startOfToday(),
         completed: false,
         weeklyGoalId: draft.weeklyGoalId,
+        category: draft.category,
         pomodoroCount: 0,
       };
       setTodos(prev => [optimisticTodo!, ...prev]);
@@ -96,17 +121,25 @@ export default function TasksPage() {
           description,
           dueDate: draft.dueDate,
           weeklyGoalId: draft.weeklyGoalId,
+          category: draft.category,
           completedAt: current?.completed ? (current.completedAt ?? Date.now()) : undefined,
         });
-        if (draft.weeklyGoalId) await recalcGoalCompletion(userId, draft.weeklyGoalId);
+        if (draft.weeklyGoalId) {
+          const goalId = draft.weeklyGoalId;
+          const pct = await recalcGoalCompletion(userId, goalId);
+          setGoals(prev => prev.map(g => g.id === goalId ? { ...g, completionPercentage: pct } : g));
+        }
         toast.success("Task updated");
       } else {
         await addTodo(userId, optimisticTodo!);
-        if (draft.weeklyGoalId) await recalcGoalCompletion(userId, draft.weeklyGoalId);
+        if (draft.weeklyGoalId) {
+          const goalId = draft.weeklyGoalId;
+          const pct = await recalcGoalCompletion(userId, goalId);
+          setGoals(prev => prev.map(g => g.id === goalId ? { ...g, completionPercentage: pct } : g));
+        }
         toast.success("Task created");
       }
       resetForm();
-      await fetchAll();
     } catch (e) {
       setTodos(originalTodos);
       setError(e instanceof Error ? e.message : "Failed to save task");
@@ -114,7 +147,7 @@ export default function TasksPage() {
     } finally {
       setIsSaving(false);
     }
-  }, [userId, todos, setTodos, draft, editingId, resetForm, fetchAll, setError]);
+  }, [userId, todos, setTodos, setGoals, draft, editingId, resetForm, setError]);
 
   const onDrop = useCallback(async (e: React.DragEvent<HTMLElement>, completed: boolean) => {
     e.preventDefault();
@@ -174,6 +207,20 @@ export default function TasksPage() {
             onChange={e => setDraft(c => ({ ...c, dueDate: fromDatetimeLocal(e.target.value) }))}
           />
         </label>
+        <label className="field">
+          <span>Category</span>
+          <select
+            value={draft.category}
+            onChange={e => setDraft(c => ({ ...c, category: e.target.value as TodoCategory }))}
+            className="w-full rounded-md border border-app-line bg-app-soft px-3 py-3 text-white outline-none transition focus:border-app-accent"
+          >
+            {TODO_CATEGORIES.map(cat => (
+              <option key={cat} value={cat}>
+                {CATEGORY_LABELS[cat]}
+              </option>
+            ))}
+          </select>
+        </label>
         {goals.length > 0 && (
           <label className="field">
             <span>Link to weekly goal</span>
@@ -204,7 +251,7 @@ export default function TasksPage() {
           ) : (
             <>
               <Pencil size={16} />
-              <span>{editingId ? "Save changes" : "Create task"}</span>
+              <span>{editingId ? "Save changes" : "Add task"}</span>
             </>
           )}
         </button>
@@ -219,7 +266,12 @@ export default function TasksPage() {
             <TaskColumn
               icon={<ClipboardPen size={18} />}
               title="Open"
-              todos={openTodos}
+              todos={pagedOpenTodos}
+              totalCount={openTodos.length}
+              page={openPageClamped}
+              totalPages={openTotalPages}
+              onPrev={handlePrevOpen}
+              onNext={handleNextOpen}
               emptyText="No open tasks this week."
               active={dropTarget === "open"}
               onDragEnter={handleDragEnterOpen}
@@ -232,7 +284,12 @@ export default function TasksPage() {
             <TaskColumn
               icon={<ClipboardCheck size={18} />}
               title="Completed"
-              todos={completedTodos}
+              todos={pagedCompletedTodos}
+              totalCount={completedTodos.length}
+              page={completedPageClamped}
+              totalPages={completedTotalPages}
+              onPrev={handlePrevCompleted}
+              onNext={handleNextCompleted}
               emptyText="Drag finished tasks here."
               active={dropTarget === "completed"}
               onDragEnter={handleDragEnterCompleted}
@@ -255,6 +312,11 @@ interface TaskColumnProps {
   icon: React.ReactNode;
   title: string;
   todos: Todo[];
+  totalCount: number;
+  page: number;
+  totalPages: number;
+  onPrev: () => void;
+  onNext: () => void;
   emptyText: string;
   active: boolean;
   onDragEnter: () => void;
@@ -269,6 +331,11 @@ const TaskColumn = React.memo(function TaskColumn({
   icon,
   title,
   todos,
+  totalCount,
+  page,
+  totalPages,
+  onPrev,
+  onNext,
   emptyText,
   active,
   onDragEnter,
@@ -293,14 +360,10 @@ const TaskColumn = React.memo(function TaskColumn({
           <span>{title}</span>
         </h2>
         <span className="rounded-full bg-app-soft px-3 py-1 text-sm text-zinc-400 font-medium">
-          {todos.length}
+          {totalCount}
         </span>
       </div>
-      <div
-        className={`flex flex-1 flex-col gap-3 ${
-          todos.length > 5 ? "max-h-[34rem] overflow-y-auto pr-1 no-scrollbar" : ""
-        }`}
-      >
+      <div className="flex flex-1 flex-col gap-3">
         {todos.length === 0 && <p className="empty-state">{emptyText}</p>}
         {todos.map(todo => (
           <TaskCard
@@ -313,6 +376,31 @@ const TaskColumn = React.memo(function TaskColumn({
           />
         ))}
       </div>
+      {totalPages > 1 && (
+        <div className="mt-3 flex items-center justify-between border-t border-app-line/40 pt-3">
+          <button
+            type="button"
+            onClick={onPrev}
+            disabled={page === 0}
+            className="ghost-button flex items-center gap-1 text-xs disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+          >
+            <ChevronLeft size={14} />
+            Prev
+          </button>
+          <span className="text-xs text-zinc-500">
+            Page {page + 1} of {totalPages}
+          </span>
+          <button
+            type="button"
+            onClick={onNext}
+            disabled={page >= totalPages - 1}
+            className="ghost-button flex items-center gap-1 text-xs disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+          >
+            Next
+            <ChevronRight size={14} />
+          </button>
+        </div>
+      )}
     </section>
   );
 });
@@ -355,6 +443,9 @@ const TaskCard = React.memo(function TaskCard({ todo, now, onEdit, onDelete, onT
               {todo.description}
             </p>
           )}
+          <span className={`mt-2 inline-block rounded-full border px-2 py-0.5 text-[10px] font-semibold ${CATEGORY_COLORS[todo.category]}`}>
+            {CATEGORY_LABELS[todo.category]}
+          </span>
         </div>
         <span
           className={
@@ -368,7 +459,7 @@ const TaskCard = React.memo(function TaskCard({ todo, now, onEdit, onDelete, onT
           {todo.completed ? "Done" : overdue ? "Overdue" : "In progress"}
         </span>
       </div>
-      
+
       <dl className="font-['Cause'] mt-4 grid gap-2 text-xs text-zinc-500 sm:grid-cols-2 border-t border-app-line/40 pt-3">
         <div>
           <dt className="text-[10px] text-zinc-400 uppercase tracking-wider">Created</dt>

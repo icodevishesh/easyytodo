@@ -1,13 +1,17 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
-import { useDashboard, fmt } from "../dashboard-provider";
-import { ClipboardCheck, ClipboardPen, AlertCircle } from "lucide-react";
+import React, { useMemo, useState, useCallback } from "react";
+import { useDashboard, fmt, CATEGORY_LABELS, CATEGORY_COLORS } from "../dashboard-provider";
+import { ClipboardCheck, ClipboardPen, AlertCircle, ChevronLeft, ChevronRight, Trash2 } from "lucide-react";
 import { type Todo } from "@/lib/db";
 
+const PAGE_SIZE = 5;
+
 export default function HistoryPage() {
-  const { historyTodos, loading } = useDashboard();
+  const { historyTodos, loading, removeHistoryTodo } = useDashboard();
   const [now] = useState(() => Date.now());
+  const [completedPage, setCompletedPage] = useState(0);
+  const [incompletePage, setIncompletePage] = useState(0);
 
   const completed = useMemo(() => {
     return historyTodos.filter(t => t.completed);
@@ -16,6 +20,25 @@ export default function HistoryPage() {
   const incomplete = useMemo(() => {
     return historyTodos.filter(t => !t.completed);
   }, [historyTodos]);
+
+  const completedTotalPages = Math.max(1, Math.ceil(completed.length / PAGE_SIZE));
+  const incompleteTotalPages = Math.max(1, Math.ceil(incomplete.length / PAGE_SIZE));
+  const completedPageClamped = Math.min(completedPage, completedTotalPages - 1);
+  const incompletePageClamped = Math.min(incompletePage, incompleteTotalPages - 1);
+
+  const pagedCompleted = useMemo(
+    () => completed.slice(completedPageClamped * PAGE_SIZE, completedPageClamped * PAGE_SIZE + PAGE_SIZE),
+    [completed, completedPageClamped]
+  );
+  const pagedIncomplete = useMemo(
+    () => incomplete.slice(incompletePageClamped * PAGE_SIZE, incompletePageClamped * PAGE_SIZE + PAGE_SIZE),
+    [incomplete, incompletePageClamped]
+  );
+
+  const handlePrevCompleted = useCallback(() => setCompletedPage(p => Math.max(0, p - 1)), []);
+  const handleNextCompleted = useCallback(() => setCompletedPage(p => p + 1), []);
+  const handlePrevIncomplete = useCallback(() => setIncompletePage(p => Math.max(0, p - 1)), []);
+  const handleNextIncomplete = useCallback(() => setIncompletePage(p => p + 1), []);
 
   return (
     <section className="py-6 grid gap-6 animate-fade-in">
@@ -36,9 +59,17 @@ export default function HistoryPage() {
               </span>
             </h3>
             {completed.length === 0 && <p className="empty-state">No completed tasks in history.</p>}
-            {completed.map(t => (
-              <HistoryCard key={t.id} todo={t} now={now} />
+            {pagedCompleted.map(t => (
+              <HistoryCard key={t.id} todo={t} now={now} onDelete={removeHistoryTodo} />
             ))}
+            {completedTotalPages > 1 && (
+              <PaginationControls
+                page={completedPageClamped}
+                totalPages={completedTotalPages}
+                onPrev={handlePrevCompleted}
+                onNext={handleNextCompleted}
+              />
+            )}
           </div>
 
           {/* Incomplete Column */}
@@ -51,9 +82,17 @@ export default function HistoryPage() {
               </span>
             </h3>
             {incomplete.length === 0 && <p className="empty-state">No incomplete tasks in history.</p>}
-            {incomplete.map(t => (
-              <HistoryCard key={t.id} todo={t} now={now} />
+            {pagedIncomplete.map(t => (
+              <HistoryCard key={t.id} todo={t} now={now} onDelete={removeHistoryTodo} />
             ))}
+            {incompleteTotalPages > 1 && (
+              <PaginationControls
+                page={incompletePageClamped}
+                totalPages={incompleteTotalPages}
+                onPrev={handlePrevIncomplete}
+                onNext={handleNextIncomplete}
+              />
+            )}
           </div>
         </div>
       )}
@@ -61,9 +100,49 @@ export default function HistoryPage() {
   );
 }
 
+// ── PaginationControls Component ───────────────────────────────
+
+function PaginationControls({
+  page,
+  totalPages,
+  onPrev,
+  onNext,
+}: {
+  page: number;
+  totalPages: number;
+  onPrev: () => void;
+  onNext: () => void;
+}) {
+  return (
+    <div className="mt-1 flex items-center justify-between border-t border-app-line/40 pt-3">
+      <button
+        type="button"
+        onClick={onPrev}
+        disabled={page === 0}
+        className="ghost-button flex items-center gap-1 text-xs disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+      >
+        <ChevronLeft size={14} />
+        Prev
+      </button>
+      <span className="text-xs text-zinc-500">
+        Page {page + 1} of {totalPages}
+      </span>
+      <button
+        type="button"
+        onClick={onNext}
+        disabled={page >= totalPages - 1}
+        className="ghost-button flex items-center gap-1 text-xs disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+      >
+        Next
+        <ChevronRight size={14} />
+      </button>
+    </div>
+  );
+}
+
 // ── HistoryCard Component ─────────────────────────────────────
 
-function HistoryCard({ todo, now }: { todo: Todo; now: number }) {
+function HistoryCard({ todo, now, onDelete }: { todo: Todo; now: number; onDelete: (id: string) => void }) {
   const overdue = !todo.completed && todo.dueDate < now;
   return (
     <article
@@ -84,6 +163,9 @@ function HistoryCard({ todo, now }: { todo: Todo; now: number }) {
             </h3>
           </div>
           {todo.description && <p className="font-['Cause'] mt-1 text-sm text-zinc-400">{todo.description}</p>}
+          <span className={`mt-2 inline-block rounded-full border px-2 py-0.5 text-[10px] font-semibold ${CATEGORY_COLORS[todo.category]}`}>
+            {CATEGORY_LABELS[todo.category]}
+          </span>
         </div>
         <span
           className={
@@ -113,6 +195,17 @@ function HistoryCard({ todo, now }: { todo: Todo; now: number }) {
           </div>
         )}
       </dl>
+      <div className="mt-3 flex justify-end border-t border-app-line/20 pt-3">
+        <button
+          type="button"
+          onClick={() => onDelete(todo.id)}
+          className="danger-button hover:bg-red-500/20 cursor-pointer inline-flex items-center gap-1 text-xs"
+          aria-label="Delete task"
+        >
+          <Trash2 size={13} />
+          <span>Delete</span>
+        </button>
+      </div>
     </article>
   );
 }

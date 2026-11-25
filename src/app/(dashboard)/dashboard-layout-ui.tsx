@@ -22,6 +22,8 @@ import {
   X,
   Clock,
   Hourglass,
+  Briefcase,
+  ScrollText,
   Dog,
   Rabbit,
   Bird,
@@ -68,14 +70,12 @@ export default function DashboardLayoutUI({
   const isGoalsActive = pathname === "/goals";
   const isPomodoroActive = pathname === "/pomodoro";
   const isTimerActive = pathname === "/timer";
+  const isJobsActive = pathname === "/jobs";
+  const isLogsActive = pathname === "/logs";
   const isHistoryActive = pathname === "/history";
   const isAnalyticsActive = pathname === "/analytics";
   const isProfileActive = pathname === "/profile";
   const isSettingsActive = pathname === "/settings";
-
-  // Check if we should show the top navigation tabs in the header
-  // Tabs are for: Tasks, Goals, Pomodoro
-  const showTabs = isTasksActive || isGoalsActive || isPomodoroActive;
 
   const handleSignOut = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -98,12 +98,12 @@ export default function DashboardLayoutUI({
           {/* Sidebar Nav Items */}
           <nav className="flex flex-col gap-2">
 
-                        {/* History */}
+                        {/* Tasks */}
             <div className="relative group flex justify-center">
               <Link
                 href="/tasks"
                 className={`flex h-10 w-10 items-center justify-center rounded-lg transition ${
-                  isHistoryActive
+                  isTasksActive
                     ? "bg-app-accent text-black"
                     : "text-zinc-400 hover:bg-app-soft hover:text-white"
                 }`}
@@ -115,6 +115,43 @@ export default function DashboardLayoutUI({
                 Tasks
               </div>
             </div>
+
+            {/* Goals */}
+            <div className="relative group flex justify-center">
+              <Link
+                href="/goals"
+                className={`flex h-10 w-10 items-center justify-center rounded-lg transition ${
+                  isGoalsActive
+                    ? "bg-app-accent text-black"
+                    : "text-zinc-400 hover:bg-app-soft hover:text-white"
+                }`}
+                aria-label="Goals"
+              >
+                <Target size={18} />
+              </Link>
+              <div className="pointer-events-none absolute left-14 top-1/2 z-50 -translate-y-1/2 rounded-md bg-app-panel border border-app-line px-2.5 py-1.5 text-xs text-white opacity-0 shadow-lg transition-all duration-200 translate-x-[-8px] group-hover:opacity-100 group-hover:translate-x-0 whitespace-nowrap">
+                Goals
+              </div>
+            </div>
+
+            {/* Pomodoro */}
+            <div className="relative group flex justify-center">
+              <Link
+                href="/pomodoro"
+                className={`flex h-10 w-10 items-center justify-center rounded-lg transition ${
+                  isPomodoroActive
+                    ? "bg-app-accent text-black"
+                    : "text-zinc-400 hover:bg-app-soft hover:text-white"
+                }`}
+                aria-label="Pomodoro"
+              >
+                <Timer size={18} />
+              </Link>
+              <div className="pointer-events-none absolute left-14 top-1/2 z-50 -translate-y-1/2 rounded-md bg-app-panel border border-app-line px-2.5 py-1.5 text-xs text-white opacity-0 shadow-lg transition-all duration-200 translate-x-[-8px] group-hover:opacity-100 group-hover:translate-x-0 whitespace-nowrap">
+                Pomodoro
+              </div>
+            </div>
+
             {/* History */}
             <div className="relative group flex justify-center">
               <Link
@@ -166,6 +203,42 @@ export default function DashboardLayoutUI({
               </Link>
               <div className="pointer-events-none absolute left-14 top-1/2 z-50 -translate-y-1/2 rounded-md bg-app-panel border border-app-line px-2.5 py-1.5 text-xs text-white opacity-0 shadow-lg transition-all duration-200 translate-x-[-8px] group-hover:opacity-100 group-hover:translate-x-0 whitespace-nowrap">
                 Timer
+              </div>
+            </div>
+
+            {/* Job Tracker */}
+            <div className="relative group flex justify-center">
+              <Link
+                href="/jobs"
+                className={`flex h-10 w-10 items-center justify-center rounded-lg transition ${
+                  isJobsActive
+                    ? "bg-app-accent text-black"
+                    : "text-zinc-400 hover:bg-app-soft hover:text-white"
+                }`}
+                aria-label="Job Tracker"
+              >
+                <Briefcase size={18} />
+              </Link>
+              <div className="pointer-events-none absolute left-14 top-1/2 z-50 -translate-y-1/2 rounded-md bg-app-panel border border-app-line px-2.5 py-1.5 text-xs text-white opacity-0 shadow-lg transition-all duration-200 translate-x-[-8px] group-hover:opacity-100 group-hover:translate-x-0 whitespace-nowrap">
+                Job Tracker
+              </div>
+            </div>
+
+            {/* Logs */}
+            <div className="relative group flex justify-center">
+              <Link
+                href="/logs"
+                className={`flex h-10 w-10 items-center justify-center rounded-lg transition ${
+                  isLogsActive
+                    ? "bg-app-accent text-black"
+                    : "text-zinc-400 hover:bg-app-soft hover:text-white"
+                }`}
+                aria-label="Logs"
+              >
+                <ScrollText size={18} />
+              </Link>
+              <div className="pointer-events-none absolute left-14 top-1/2 z-50 -translate-y-1/2 rounded-md bg-app-panel border border-app-line px-2.5 py-1.5 text-xs text-white opacity-0 shadow-lg transition-all duration-200 translate-x-[-8px] group-hover:opacity-100 group-hover:translate-x-0 whitespace-nowrap">
+                Logs
               </div>
             </div>
           </nav>
@@ -344,6 +417,30 @@ export default function DashboardLayoutUI({
                   <span>Stopwatch & Timer</span>
                 </Link>
 
+                <Link
+                  href="/jobs"
+                  className={`flex items-center gap-3 px-3 py-3 rounded-md text-sm font-medium transition ${
+                    isJobsActive
+                      ? "bg-app-accent text-black"
+                      : "text-zinc-300 hover:bg-app-soft hover:text-white"
+                  }`}
+                >
+                  <Briefcase size={18} />
+                  <span>Job Tracker</span>
+                </Link>
+
+                <Link
+                  href="/logs"
+                  className={`flex items-center gap-3 px-3 py-3 rounded-md text-sm font-medium transition ${
+                    isLogsActive
+                      ? "bg-app-accent text-black"
+                      : "text-zinc-300 hover:bg-app-soft hover:text-white"
+                  }`}
+                >
+                  <ScrollText size={18} />
+                  <span>Logs</span>
+                </Link>
+
                 <div className="h-px bg-app-line my-3" />
 
                 <Link
@@ -421,7 +518,7 @@ export default function DashboardLayoutUI({
       <main className="flex flex-1 flex-col pl-0 md:pl-12 pt-14 md:pt-0">
         <div className="mx-auto flex min-h-screen w-full max-w-7xl flex-col px-5 py-6 sm:px-8">
           
-          {/* Header (App Title & Tabs Navigation) */}
+          {/* Header (App Title) */}
           <header className="flex flex-col gap-4 border-b border-app-line pb-5 sm:flex-row sm:items-end sm:justify-between">
             <div>
               <span className="hidden md:flex items-center gap-2 mb-4">
@@ -433,45 +530,14 @@ export default function DashboardLayoutUI({
                 {isGoalsActive && "Your Weekly Roadmap"}
                 {isPomodoroActive && "Focus Session"}
                 {isTimerActive && "Study Timer"}
+                {isJobsActive && "Your applications"}
+                {isLogsActive && "Activity Log"}
                 {isHistoryActive && "Task Archive"}
                 {isAnalyticsActive && "Performance Dashboard"}
                 {isProfileActive && "Your Space"}
                 {isSettingsActive && "Preferences"}
               </h1>
             </div>
-
-            {/* Top Navigation Tabs for Core Views (Tasks, Goals, Pomodoro) */}
-            {showTabs && (
-              <nav className="flex rounded-md border border-app-line bg-app-panel p-1 gap-0.5 w-fit select-none">
-                <Link
-                  href="/"
-                  className={`tab inline-flex items-center gap-1.5 ${
-                    isTasksActive ? "tab-active" : ""
-                  }`}
-                >
-                  <ClipboardPen size={14} />
-                  <span>Tasks</span>
-                </Link>
-                <Link
-                  href="/goals"
-                  className={`tab inline-flex items-center gap-1.5 ${
-                    isGoalsActive ? "tab-active" : ""
-                  }`}
-                >
-                  <Target size={14} />
-                  <span>Goals</span>
-                </Link>
-                <Link
-                  href="/pomodoro"
-                  className={`tab inline-flex items-center gap-1.5 ${
-                    isPomodoroActive ? "tab-active" : ""
-                  }`}
-                >
-                  <Timer size={14} />
-                  <span>Pomodoro</span>
-                </Link>
-              </nav>
-            )}
           </header>
 
           {/* Gracefully display errors */}

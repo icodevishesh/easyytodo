@@ -11,10 +11,17 @@ const PUBLIC_ROUTES = ["/login", "/signup", "/forgot-password"];
  * 2. Redirect already-authenticated users away from /login and /signup back to /.
  */
 export async function proxy(request: NextRequest) {
+  const { pathname } = request.nextUrl;
+
+  // API routes authenticate themselves per-request and return a JSON { error } body
+  // (401, 404, etc.) instead of redirecting, since callers are fetch()/curl, not a browser.
+  if (pathname.startsWith("/api/")) {
+    return NextResponse.next({ request });
+  }
+
   const sessionToken = request.cookies.get("session")?.value;
   const user = sessionToken ? await decrypt(sessionToken) : null;
 
-  const { pathname } = request.nextUrl;
   const isPublicRoute = PUBLIC_ROUTES.includes(pathname);
 
   // Unauthenticated user trying to reach a protected route → /login

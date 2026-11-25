@@ -6,15 +6,19 @@
 
 import { getDb } from "./mongodb";
 
-const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
+const DAY_MS = 24 * 60 * 60 * 1000;
+const SEVEN_DAYS_MS = 7 * DAY_MS;
 
 // ── Todo types ────────────────────────────────────────────────
+
+export type TodoCategory = "study" | "fitness" | "household" | "other";
 
 export interface Todo {
   id: string;
   weeklyGoalId?: string;
   title: string;
   description?: string;
+  category: TodoCategory;
   createdAt: number;
   dueDate: number;
   completedAt?: number;
@@ -28,6 +32,7 @@ function todoFromDoc(doc: any): Todo {
     weeklyGoalId: doc.weeklyGoalId ?? undefined,
     title: doc.title,
     description: doc.description ?? undefined,
+    category: doc.category ?? "other",
     createdAt: doc.createdAt,
     dueDate: doc.dueDate,
     completedAt: doc.completedAt ?? undefined,
@@ -128,18 +133,6 @@ export async function getHistoryTodos(userId: string): Promise<Todo[]> {
   return docs.map(todoFromDoc);
 }
 
-/** All todos for a user (used for goal completion calculation). */
-export async function getAllTodos(userId: string): Promise<Todo[]> {
-  const db = await getDb();
-  const docs = await db
-    .collection("todos")
-    .find({ userId })
-    .sort({ createdAt: 1 })
-    .toArray();
-
-  return docs.map(todoFromDoc);
-}
-
 export async function addTodo(userId: string, todo: Todo): Promise<void> {
   const db = await getDb();
   await db.collection("todos").insertOne({
@@ -148,6 +141,7 @@ export async function addTodo(userId: string, todo: Todo): Promise<void> {
     weeklyGoalId: todo.weeklyGoalId ?? null,
     title: todo.title,
     description: todo.description ?? null,
+    category: todo.category ?? "other",
     createdAt: todo.createdAt,
     dueDate: todo.dueDate,
     completedAt: todo.completedAt ?? null,
@@ -166,6 +160,7 @@ export async function updateTodo(
   if (patch.weeklyGoalId !== undefined) updateDoc.weeklyGoalId = patch.weeklyGoalId ?? null;
   if (patch.title !== undefined) updateDoc.title = patch.title;
   if (patch.description !== undefined) updateDoc.description = patch.description ?? null;
+  if (patch.category !== undefined) updateDoc.category = patch.category;
   if (patch.createdAt !== undefined) updateDoc.createdAt = patch.createdAt;
   if (patch.dueDate !== undefined) updateDoc.dueDate = patch.dueDate;
   if (patch.completedAt !== undefined) updateDoc.completedAt = patch.completedAt ?? null;
@@ -239,7 +234,7 @@ export async function deleteWeeklyGoal(userId: string, id: string): Promise<void
  * Recalculates completion_percentage for a goal based on its linked todos.
  * completed / total * 100, rounded to nearest integer.
  */
-export async function recalcGoalCompletion(userId: string, goalId: string): Promise<void> {
+export async function recalcGoalCompletion(userId: string, goalId: string): Promise<number> {
   const db = await getDb();
   const todosList = await db
     .collection("todos")
@@ -248,11 +243,12 @@ export async function recalcGoalCompletion(userId: string, goalId: string): Prom
 
   if (todosList.length === 0) {
     await updateWeeklyGoal(userId, goalId, { completionPercentage: 0 });
-    return;
+    return 0;
   }
   const done = todosList.filter((t: any) => t.completed).length;
   const pct = Math.round((done / todosList.length) * 100);
   await updateWeeklyGoal(userId, goalId, { completionPercentage: pct });
+  return pct;
 }
 
 // ── Pomodoro session CRUD ─────────────────────────────────────
@@ -282,7 +278,7 @@ export async function endPomodoroSession(
   userId: string,
   sessionId: string,
   interrupted: boolean
-): Promise<void> {
+): Promise<PomodoroSession> {
   const db = await getDb();
   const endedAt = Date.now();
 
@@ -303,31 +299,8 @@ export async function endPomodoroSession(
       { $inc: { pomodoroCount: 1 } }
     );
   }
-}
 
-export async function getPomodoroSessionsForGoal(
-  userId: string,
-  goalId: string
-): Promise<PomodoroSession[]> {
-  const db = await getDb();
-  const docs = await db
-    .collection("pomodoro_sessions")
-    .find({
-      userId,
-      weeklyGoalId: goalId,
-      type: "work",
-      endedAt: { $ne: null },
-    })
-    .sort({ startedAt: -1 })
-    .toArray();
-
-  return docs.map(sessionFromDoc);
-}
-
-/** Returns total worked minutes for a goal (completed work sessions only). */
-export async function getGoalWorkedMinutes(userId: string, goalId: string): Promise<number> {
-  const sessions = await getPomodoroSessionsForGoal(userId, goalId);
-  return sessions.reduce((sum, s) => sum + (s.durationMinutes ?? 0), 0);
+  return sessionFromDoc({ ...row, endedAt, durationMinutes, interrupted });
 }
 
 /** Returns all pomodoro sessions for a user (recent, for the Pomodoro view). */
@@ -347,18 +320,123 @@ export async function getRecentPomodoroSessions(userId: string): Promise<Pomodor
   return docs.map(sessionFromDoc);
 }
 
+// ── User settings ─────────────────────────────────────────────
+// `autoDeleteDays` controls automatic removal of old tasks. null = never.
+
+export type AutoDeleteDays = 7 | 30 | null;
+
+export interface UserSettings {
+  autoDeleteDays: AutoDeleteDays;
+}
+
+function normalizeAutoDeleteDays(raw: unknown): AutoDeleteDays {
+  return raw === 7 || raw === 30 ? raw : null;
+}
+
+export async function getUserSettings(userId: string): Promise<UserSettings> {
+  const db = await getDb();
+  const user = await db.collection("users").findOne({ _id: userId });
+  return { autoDeleteDays: normalizeAutoDeleteDays(user?.autoDeleteDays) };
+}
+
+export async function updateUserSettings(
+  userId: string,
+  patch: Partial<UserSettings>
+): Promise<void> {
+  const db = await getDb();
+  const updateDoc: any = { updatedAt: Date.now() };
+  if (patch.autoDeleteDays !== undefined) {
+    updateDoc.autoDeleteDays = normalizeAutoDeleteDays(patch.autoDeleteDays);
+  }
+  await db.collection("users").updateOne({ _id: userId }, { $set: updateDoc });
+}
+
+/** Deletes every todo created before the user's auto-delete window. Returns the count removed. */
+export async function runAutoDeleteCleanup(
+  userId: string,
+  autoDeleteDays: AutoDeleteDays
+): Promise<number> {
+  if (autoDeleteDays !== 7 && autoDeleteDays !== 30) return 0;
+  const db = await getDb();
+  const cutoff = Date.now() - autoDeleteDays * DAY_MS;
+  const res = await db.collection("todos").deleteMany({ userId, createdAt: { $lt: cutoff } });
+  return res.deletedCount ?? 0;
+}
+
+// ── Timer lap sessions ────────────────────────────────────────
+// Saved stopwatch runs. `laps` holds cumulative lap times in ms, newest first
+// (matching the in-memory shape used by the Timer page).
+
+export interface TimerLapSession {
+  id: string;
+  userId: string;
+  name: string;
+  laps: number[];
+  createdAt: number;
+}
+
+function timerLapFromDoc(doc: any): TimerLapSession {
+  return {
+    id: doc._id,
+    userId: doc.userId,
+    name: doc.name,
+    laps: Array.isArray(doc.laps) ? doc.laps : [],
+    createdAt: doc.createdAt,
+  };
+}
+
+export async function getTimerLapSessions(userId: string): Promise<TimerLapSession[]> {
+  const db = await getDb();
+  const docs = await db
+    .collection("timer_laps")
+    .find({ userId })
+    .sort({ createdAt: -1 })
+    .limit(20)
+    .toArray();
+
+  return docs.map(timerLapFromDoc);
+}
+
+export async function saveTimerLapSession(
+  userId: string,
+  name: string,
+  laps: number[]
+): Promise<TimerLapSession> {
+  const db = await getDb();
+  const doc = {
+    _id: crypto.randomUUID(),
+    userId,
+    name,
+    laps,
+    createdAt: Date.now(),
+  };
+  await db.collection("timer_laps").insertOne(doc);
+  return timerLapFromDoc(doc);
+}
+
+export async function deleteTimerLapSession(userId: string, id: string): Promise<void> {
+  const db = await getDb();
+  await db.collection("timer_laps").deleteOne({ _id: id, userId });
+}
+
 export interface DashboardData {
   todos: Todo[];
   historyTodos: Todo[];
   goals: WeeklyGoal[];
   pomodoroSessions: PomodoroSession[];
   goalWorkedMinutes: Record<string, number>;
+  autoDeleteDays: AutoDeleteDays;
 }
 
 /** Consolidates data loading for the entire dashboard in a single roundtrip, avoiding waterfalls. */
 export async function getDashboardData(userId: string): Promise<DashboardData> {
   const db = await getDb();
-  
+
+  // Apply the user's auto-delete preference before loading, so removed tasks
+  // never surface in the returned lists.
+  const settings = await getUserSettings(userId);
+  await runAutoDeleteCleanup(userId, settings.autoDeleteDays);
+
   const [todos, historyTodos, goals] = await Promise.all([
     getRecentTodos(userId),
     getHistoryTodos(userId),
@@ -410,5 +488,6 @@ export async function getDashboardData(userId: string): Promise<DashboardData> {
     goals,
     pomodoroSessions,
     goalWorkedMinutes,
+    autoDeleteDays: settings.autoDeleteDays,
   };
 }

@@ -31,7 +31,7 @@ export default function LoginPage() {
             easyytodo
           </p>
           <h1 className="mt-1 text-2xl font-semibold text-[var(--app-text)]">
-            Welcome back
+            Sign In
           </h1>
         </div>
 

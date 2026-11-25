@@ -22,12 +22,12 @@ export default function GoalsPage() {
   const {
     userId,
     goals,
+    setGoals,
     todos,
     historyTodos,
     goalWorkedMinutes,
     removeGoal,
     setError,
-    fetchAll,
   } = useDashboard();
 
   const [goalDraft, setGoalDraft] = useState<GoalDraft>(blankGoalDraft);
@@ -44,6 +44,8 @@ export default function GoalsPage() {
     setEditingGoalId(null);
     setShowGoalForm(false);
   }, []);
+
+  const openGoalForm = useCallback(() => setShowGoalForm(true), []);
 
   const editGoal = useCallback((goal: WeeklyGoal) => {
     setEditingGoalId(goal.id);
@@ -65,6 +67,43 @@ export default function GoalsPage() {
     if (!title) return;
     setIsSaving(true);
     const isEditing = !!editingGoalId;
+    const originalGoals = goals;
+
+    let optimisticGoal: WeeklyGoal | null = null;
+    if (isEditing) {
+      const current = goals.find(g => g.id === editingGoalId);
+      if (current) {
+        optimisticGoal = {
+          ...current,
+          title,
+          description: goalDraft.description?.trim(),
+          startDate: goalDraft.startDate,
+          endDate: goalDraft.endDate,
+          totalHours: goalDraft.totalHours,
+          status: goalDraft.status,
+          review: goalDraft.review?.trim(),
+          updatedAt: Date.now(),
+        };
+        setGoals(prev => prev.map(g => g.id === editingGoalId ? optimisticGoal! : g));
+      }
+    } else {
+      const now = Date.now();
+      optimisticGoal = {
+        id: crypto.randomUUID(),
+        title,
+        description: goalDraft.description?.trim(),
+        startDate: goalDraft.startDate,
+        endDate: goalDraft.endDate,
+        totalHours: goalDraft.totalHours,
+        status: goalDraft.status,
+        completionPercentage: 0,
+        review: goalDraft.review?.trim(),
+        createdAt: now,
+        updatedAt: now,
+      };
+      setGoals(prev => [optimisticGoal!, ...prev]);
+    }
+
     try {
       if (isEditing) {
         await updateWeeklyGoal(userId, editingGoalId!, {
@@ -78,31 +117,18 @@ export default function GoalsPage() {
         });
         toast.success("Goal updated");
       } else {
-        const now = Date.now();
-        await addWeeklyGoal(userId, {
-          id: crypto.randomUUID(),
-          title,
-          description: goalDraft.description?.trim(),
-          startDate: goalDraft.startDate,
-          endDate: goalDraft.endDate,
-          totalHours: goalDraft.totalHours,
-          status: goalDraft.status,
-          completionPercentage: 0,
-          review: goalDraft.review?.trim(),
-          createdAt: now,
-          updatedAt: now,
-        });
+        await addWeeklyGoal(userId, optimisticGoal!);
         toast.success("Goal created");
       }
       resetGoalForm();
-      await fetchAll();
     } catch (e) {
+      setGoals(originalGoals);
       setError(e instanceof Error ? e.message : "Failed to save goal");
       toast.error(isEditing ? "Failed to update goal" : "Failed to create goal");
     } finally {
       setIsSaving(false);
     }
-  }, [userId, goalDraft, editingGoalId, resetGoalForm, fetchAll, setError]);
+  }, [userId, goals, setGoals, goalDraft, editingGoalId, resetGoalForm, setError]);
 
   return (
     <section className="py-6 grid gap-6 animate-fade-in">
@@ -114,7 +140,7 @@ export default function GoalsPage() {
           <button
             className="primary-button inline-flex items-center gap-2 cursor-pointer"
             type="button"
-            onClick={useCallback(() => setShowGoalForm(true), [])}
+            onClick={openGoalForm}
           >
             <Plus size={16} />
             <span>New goal</span>

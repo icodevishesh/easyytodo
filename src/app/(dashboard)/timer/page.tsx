@@ -2,7 +2,14 @@
 
 import React, { useState, useCallback, useRef, useEffect } from "react";
 import { useDashboard } from "../dashboard-provider";
-import { RotateCcw, Clock, Play, Pause, ListPlus, Volume2, VolumeX } from "lucide-react";
+import { RotateCcw, Clock, Play, Pause, ListPlus, Volume2, VolumeX, Save, Trash2, History } from "lucide-react";
+import {
+  getTimerLapSessions,
+  saveTimerLapSession,
+  deleteTimerLapSession,
+  type TimerLapSession,
+} from "@/lib/db";
+import toast from "react-hot-toast";
 
 type Mode = "stopwatch" | "countdown";
 
@@ -17,11 +24,18 @@ const formatTime = (ms: number) => {
 };
 
 export default function TimerPage() {
-  useDashboard();
+  const { userId } = useDashboard();
   const [mode, setMode] = useState<Mode>("stopwatch");
   const [isRunning, setIsRunning] = useState(false);
   const [laps, setLaps] = useState<number[]>([]);
   const [soundEnabled, setSoundEnabled] = useState(true);
+
+  // Starting elapsed time (ms) for the stopwatch — non-zero when resuming a saved session.
+  const [stopwatchBase, setStopwatchBase] = useState(0);
+
+  // Saved lap sessions (persisted in the `timer_laps` collection)
+  const [savedSessions, setSavedSessions] = useState<TimerLapSession[]>([]);
+  const [isSaving, setIsSaving] = useState(false);
 
   // Countdown specific states
   const [presetMinutes, setPresetMinutes] = useState(5);
@@ -30,6 +44,13 @@ export default function TimerPage() {
   // Ref to hold the current time to allow "Lap" and "Reset" without parent re-renders
   const timeRef = useRef<number>(0);
   const [resetKey, setResetKey] = useState(0);
+
+  // Load saved lap sessions on mount
+  useEffect(() => {
+    getTimerLapSessions(userId)
+      .then(setSavedSessions)
+      .catch(() => {}); // collection may not exist yet
+  }, [userId]);
 
   const audioCtxRef = useRef<AudioContext | null>(null);
 
@@ -65,6 +86,7 @@ export default function TimerPage() {
 
   const handleReset = useCallback(() => {
     setIsRunning(false);
+    setStopwatchBase(0);
     timeRef.current = mode === "stopwatch" ? 0 : countdownStartVal;
     setLaps([]);
     setResetKey(prev => prev + 1);
@@ -79,11 +101,54 @@ export default function TimerPage() {
   const toggleMode = useCallback(() => {
     setIsRunning(false);
     setLaps([]);
+    setStopwatchBase(0);
     const nextMode = mode === "stopwatch" ? "countdown" : "stopwatch";
     setMode(nextMode);
     timeRef.current = nextMode === "stopwatch" ? 0 : countdownStartVal;
     setResetKey(prev => prev + 1);
   }, [mode, countdownStartVal]);
+
+  // Persist the current stopwatch laps as a reusable session.
+  const handleSaveLaps = useCallback(async () => {
+    if (laps.length === 0 || isSaving) return;
+    setIsSaving(true);
+    const name = new Intl.DateTimeFormat(undefined, {
+      month: "short", day: "numeric", hour: "2-digit", minute: "2-digit",
+    }).format(Date.now());
+    const snapshot = laps;
+    try {
+      const saved = await saveTimerLapSession(userId, name, snapshot);
+      setSavedSessions(prev => [saved, ...prev]);
+      toast.success("Laps saved");
+    } catch {
+      toast.error("Failed to save laps");
+    } finally {
+      setIsSaving(false);
+    }
+  }, [userId, laps, isSaving]);
+
+  // Resume a saved session: load its laps and continue the stopwatch from the latest lap.
+  const handleLoadSession = useCallback((session: TimerLapSession) => {
+    setIsRunning(false);
+    setMode("stopwatch");
+    setLaps(session.laps);
+    const base = session.laps[0] ?? 0;
+    setStopwatchBase(base);
+    timeRef.current = base;
+    setResetKey(prev => prev + 1);
+    toast.success(`Resumed "${session.name}"`);
+  }, []);
+
+  const handleDeleteSession = useCallback(async (id: string) => {
+    const previous = savedSessions;
+    setSavedSessions(prev => prev.filter(s => s.id !== id));
+    try {
+      await deleteTimerLapSession(userId, id);
+    } catch {
+      setSavedSessions(previous);
+      toast.error("Failed to delete session");
+    }
+  }, [userId, savedSessions]);
 
   const handlePresetChange = useCallback((mins: number) => {
     if (isRunning) return;
@@ -119,7 +184,7 @@ export default function TimerPage() {
           key={`${mode}-${resetKey}`}
           mode={mode}
           isRunning={isRunning}
-          presetMs={mode === "stopwatch" ? 0 : countdownStartVal}
+          presetMs={mode === "stopwatch" ? stopwatchBase : countdownStartVal}
           latestLap={laps[0] ?? 0}
           timeRef={timeRef}
           onFinished={handleFinished}
@@ -151,7 +216,7 @@ export default function TimerPage() {
             <button
               onClick={handleLap}
               disabled={!isRunning}
-              className="flex h-12 items-center justify-center gap-1.5 rounded-full border border-white/40 bg-black/20 hover:bg-white/10 px-6 text-sm font-semibold text-white transition disabled:opacity-40 disabled:pointer-events-none active:scale-95 cursor-pointer"
+              className="flex h-12 items-center justify-center gap-1.5 rounded-full border border-white/40 bg-black/20 hover:bg-white/10 px-6 text-sm font-semibold text-app-text transition disabled:opacity-40 disabled:pointer-events-none active:scale-95 cursor-pointer"
             >
               <ListPlus size={16} />
               <span>Lap</span>
@@ -208,9 +273,20 @@ export default function TimerPage() {
 
         {/* Laps List Panel (Stopwatch mode only) */}
         {mode === "stopwatch" && laps.length > 0 && (
-          <div className="mt-8 w-full max-h-40 overflow-y-auto border border-white/10 bg-black/30 rounded-xl p-3 scrollbar-thin scrollbar-thumb-white/10 scrollbar-track-transparent">
-            <h4 className="text-xs text-zinc-400 font-bold uppercase tracking-wider mb-2 text-left">Laps Log</h4>
-            <div className="flex flex-col gap-1.5 text-sm">
+          <div className="mt-8 w-full border border-white/10 bg-black/30 rounded-xl p-3">
+            <div className="flex items-center justify-between mb-2">
+              <h4 className="text-xs text-zinc-400 font-bold uppercase tracking-wider text-left">Laps Log</h4>
+              <button
+                onClick={handleSaveLaps}
+                disabled={isSaving}
+                className="flex items-center gap-1.5 rounded-full border border-white/20 bg-white/5 px-3 py-1 text-xs font-semibold text-app-text hover:bg-white/10 transition disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+                title="Save these laps to resume later"
+              >
+                <Save size={13} />
+                <span>{isSaving ? "Saving…" : "Save laps"}</span>
+              </button>
+            </div>
+            <div className="flex flex-col gap-1.5 text-sm max-h-40 overflow-y-auto scrollbar-thin scrollbar-thumb-white/10 scrollbar-track-transparent">
               {laps.map((lapTime, idx) => {
                 const lapNumber = laps.length - idx;
                 const prevLap = laps[idx + 1] ?? 0;
@@ -223,6 +299,41 @@ export default function TimerPage() {
                   </div>
                 );
               })}
+            </div>
+          </div>
+        )}
+
+        {/* Saved Sessions Panel (Stopwatch mode only) */}
+        {mode === "stopwatch" && savedSessions.length > 0 && (
+          <div className="mt-4 w-full border border-white/10 bg-black/30 rounded-xl p-3">
+            <h4 className="flex items-center gap-1.5 text-xs text-zinc-400 font-bold uppercase tracking-wider mb-2 text-left">
+              <History size={13} />
+              <span>Saved sessions</span>
+            </h4>
+            <div className="flex flex-col gap-1.5 text-sm max-h-40 overflow-y-auto scrollbar-thin scrollbar-thumb-white/10 scrollbar-track-transparent">
+              {savedSessions.map(session => (
+                <div key={session.id} className="flex items-center justify-between gap-2 py-1 border-b border-white/5 last:border-b-0">
+                  <button
+                    onClick={() => handleLoadSession(session)}
+                    disabled={isRunning}
+                    className="flex-1 flex items-center justify-between gap-3 text-left rounded-md px-2 py-1 hover:bg-white/10 transition disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+                    title={isRunning ? "Pause the timer to resume a session" : "Resume from this session"}
+                  >
+                    <span className="text-zinc-300 font-medium truncate">{session.name}</span>
+                    <span className="font-mono text-xs text-app-accent shrink-0">
+                      {formatTime(session.laps[0] ?? 0)} · {session.laps.length} laps
+                    </span>
+                  </button>
+                  <button
+                    onClick={() => handleDeleteSession(session.id)}
+                    className="shrink-0 rounded-md p-1.5 text-zinc-500 hover:text-red-400 hover:bg-white/10 transition cursor-pointer"
+                    aria-label="Delete saved session"
+                    title="Delete saved session"
+                  >
+                    <Trash2 size={14} />
+                  </button>
+                </div>
+              ))}
             </div>
           </div>
         )}
@@ -243,7 +354,8 @@ interface TimerClockProps {
 }
 
 function TimerClock({ mode, isRunning, presetMs, latestLap, timeRef, onFinished }: TimerClockProps) {
-  const [time, setTime] = useState<number>(mode === "stopwatch" ? 0 : presetMs);
+  // `presetMs` is the starting value for the current mode (stopwatch base or countdown total).
+  const [time, setTime] = useState<number>(presetMs);
 
   const requestRef = useRef<number | null>(null);
   const startTimeRef = useRef<number>(0);
@@ -320,12 +432,12 @@ function TimerClock({ mode, isRunning, presetMs, latestLap, timeRef, onFinished 
   return (
     <>
       {/* Giant Timer digits */}
-      <h2 className="font-mono text-7xl sm:text-8xl md:text-9xl font-bold tracking-tight select-none drop-shadow-[0_4px_12px_rgba(0,0,0,0.5)]">
+      <h2 className="font-mono text-7xl text-app-text sm:text-8xl md:text-9xl font-bold tracking-tight select-none">
         {formatTime(time)}
       </h2>
 
       {/* Sub-label showing lap status / current lap */}
-      <div className="text-zinc-300 font-semibold tracking-wide text-sm md:text-base h-6">
+      <div className={`text-app-text font-semibold tracking-wide text-sm md:text-base h-6`}>
         {mode === "stopwatch" ? (
           <span>Current: {formatTime(currentLapTime)}</span>
         ) : (

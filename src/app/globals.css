@@ -117,6 +117,85 @@ textarea {
   .empty-state {
     @apply flex min-h-40 flex-1 items-center justify-center rounded-lg border border-dashed border-app-line px-5 text-center text-sm text-zinc-400;
   }
+
+  /* ─── Job tracker (jt-*): cards 14px, inputs/buttons 10px, chips fully rounded ── */
+
+  .jt-card {
+    @apply rounded-[14px] border border-app-line bg-app-panel;
+  }
+
+  .jt-label {
+    @apply mb-2 block text-sm font-medium text-zinc-300;
+  }
+
+  .jt-input,
+  .jt-select,
+  .jt-textarea {
+    @apply w-full min-h-11 resize-none rounded-[10px] border border-app-line bg-app-soft px-3 py-2.5 text-[var(--app-text)] outline-none transition placeholder:text-zinc-500 focus-visible:border-app-accent focus-visible:ring-2 focus-visible:ring-app-accent/50;
+  }
+
+  .jt-button-primary,
+  .jt-button-secondary,
+  .jt-button-ghost,
+  .jt-button-danger {
+    @apply inline-flex min-h-11 items-center justify-center gap-2 rounded-[10px] px-4 text-sm font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-app-accent/60 focus-visible:ring-offset-2 focus-visible:ring-offset-app-bg disabled:cursor-not-allowed disabled:opacity-60;
+  }
+
+  .jt-button-primary {
+    @apply bg-app-accent font-semibold text-black hover:brightness-110;
+  }
+
+  .jt-button-secondary {
+    @apply border border-app-line bg-app-soft text-[var(--app-text)] hover:border-app-accent;
+  }
+
+  .jt-button-ghost {
+    @apply border border-app-line text-zinc-300 hover:text-white;
+  }
+
+  .jt-button-danger {
+    @apply border border-red-500/40 bg-red-500/10 text-red-400 hover:border-red-400 hover:text-red-300;
+  }
+
+  .jt-chip-hit {
+    @apply inline-flex min-h-11 items-center rounded-[10px] px-1 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-app-accent/60;
+  }
+
+  .jt-chip {
+    @apply inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-semibold;
+  }
+
+  .jt-chip-saved {
+    @apply border-zinc-400 bg-zinc-400/10 text-zinc-300;
+  }
+
+  .jt-chip-applied {
+    @apply border-sky-400 bg-sky-400/10 text-sky-300;
+  }
+
+  .jt-chip-interview {
+    @apply border-violet-400 bg-violet-400/10 text-violet-300;
+  }
+
+  .jt-chip-offered {
+    @apply border-app-accent bg-app-accent text-black;
+  }
+
+  .jt-chip-rejected {
+    @apply border-red-400 bg-red-500/10 text-red-300;
+  }
+
+  .jt-chip-no_response {
+    @apply border-amber-400 bg-amber-500/10 text-amber-300;
+  }
+
+  .jt-banner {
+    @apply rounded-[14px] border border-amber-400/40 bg-amber-500/10 p-4 text-amber-200;
+  }
+
+  .jt-confidence-flag {
+    @apply inline-flex items-center gap-1 rounded-full border border-amber-400/50 bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-amber-300;
+  }
 }
 
 /* ─── Light-theme overrides ─────────────────────────────────── */
@@ -144,4 +223,47 @@ textarea {
 
 :root[data-theme="light"] .empty-state {
   @apply text-slate-500;
+}
+
+:root[data-theme="light"] .jt-label {
+  @apply text-slate-700;
+}
+
+:root[data-theme="light"] .jt-button-secondary,
+:root[data-theme="light"] .jt-input,
+:root[data-theme="light"] .jt-select,
+:root[data-theme="light"] .jt-textarea {
+  @apply text-slate-900;
+}
+
+:root[data-theme="light"] .jt-button-ghost {
+  @apply text-slate-700 hover:text-slate-900;
+}
+
+:root[data-theme="light"] .jt-chip-saved {
+  @apply border-zinc-300 bg-zinc-100 text-zinc-700;
+}
+
+:root[data-theme="light"] .jt-chip-applied {
+  @apply border-sky-300 bg-sky-100 text-sky-700;
+}
+
+:root[data-theme="light"] .jt-chip-interview {
+  @apply border-violet-300 bg-violet-100 text-violet-700;
+}
+
+:root[data-theme="light"] .jt-chip-rejected {
+  @apply border-red-300 bg-red-100 text-red-700;
+}
+
+:root[data-theme="light"] .jt-chip-no_response {
+  @apply border-amber-300 bg-amber-100 text-amber-700;
+}
+
+:root[data-theme="light"] .jt-banner {
+  @apply border-amber-300 bg-amber-50 text-amber-800;
+}
+
+:root[data-theme="light"] .jt-confidence-flag {
+  @apply border-amber-300 bg-amber-100 text-amber-700;
 }

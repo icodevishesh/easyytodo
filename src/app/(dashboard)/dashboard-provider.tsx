@@ -7,13 +7,32 @@ import {
   deleteWeeklyGoal,
   recalcGoalCompletion,
   getDashboardData,
+  updateUserSettings,
   type Todo,
   type WeeklyGoal,
   type PomodoroSession,
+  type TodoCategory,
+  type AutoDeleteDays,
 } from "@/lib/db";
 import toast from "react-hot-toast";
 
-export type Draft = Pick<Todo, "title" | "description" | "dueDate" | "weeklyGoalId">;
+export const TODO_CATEGORIES: TodoCategory[] = ["study", "fitness", "household", "other"];
+
+export const CATEGORY_LABELS: Record<TodoCategory, string> = {
+  study: "Study",
+  fitness: "Fitness",
+  household: "Household",
+  other: "Other",
+};
+
+export const CATEGORY_COLORS: Record<TodoCategory, string> = {
+  study: "border-blue-400 text-blue-400",
+  fitness: "border-green-400 text-green-400",
+  household: "border-yellow-400 text-yellow-400",
+  other: "border-zinc-400 text-zinc-400",
+};
+
+export type Draft = Pick<Todo, "title" | "description" | "dueDate" | "weeklyGoalId" | "category">;
 export type GoalDraft = Pick<WeeklyGoal, "title" | "description" | "startDate" | "endDate" | "totalHours" | "status" | "review">;
 
 export const startOfToday = () => { const d = new Date(); d.setHours(0,0,0,0); return d.getTime(); };
@@ -37,7 +56,7 @@ export const toDateLocal = (ts: number) => {
 export const fromDatetimeLocal = (v: string) => new Date(v).getTime();
 export const fromDateLocal = (v: string) => new Date(v).getTime();
 
-export const blankDraft = (): Draft => ({ title:"", description:"", dueDate: Date.now(), weeklyGoalId: undefined });
+export const blankDraft = (): Draft => ({ title:"", description:"", dueDate: Date.now(), weeklyGoalId: undefined, category: "other" });
 export const blankGoalDraft = (): GoalDraft => ({
   title:"", description:"", startDate: startOfToday(), endDate: endOfWeek(),
   totalHours: 0, status:"active", review:"",
@@ -56,16 +75,20 @@ interface DashboardContextType {
   setTodos: React.Dispatch<React.SetStateAction<Todo[]>>;
   historyTodos: Todo[];
   goals: WeeklyGoal[];
+  setGoals: React.Dispatch<React.SetStateAction<WeeklyGoal[]>>;
   pomodoroSessions: PomodoroSession[];
   goalWorkedMinutes: Record<string, number>;
+  autoDeleteDays: AutoDeleteDays;
+  updateAutoDeleteDays: (days: AutoDeleteDays) => Promise<void>;
   loading: boolean;
   error: string | null;
   setError: (err: string | null) => void;
   fetchAll: () => Promise<void>;
-  
+
   // Handlers
   moveTodo: (id: string, completed: boolean) => Promise<void>;
   removeTodo: (id: string) => Promise<void>;
+  removeHistoryTodo: (id: string) => Promise<void>;
   removeGoal: (id: string) => Promise<void>;
 }
 
@@ -91,6 +114,7 @@ export default function DashboardProvider({
   const [error, setError] = useState<string | null>(null);
   const [pomodoroSessions, setPomodoroSessions] = useState<PomodoroSession[]>([]);
   const [goalWorkedMinutes, setGoalWorkedMinutes] = useState<Record<string, number>>({});
+  const [autoDeleteDays, setAutoDeleteDays] = useState<AutoDeleteDays>(null);
 
   // Load theme and profile-icon from localStorage
   useEffect(() => {
@@ -128,6 +152,7 @@ export default function DashboardProvider({
       setGoals(data.goals);
       setPomodoroSessions(data.pomodoroSessions);
       setGoalWorkedMinutes(data.goalWorkedMinutes);
+      setAutoDeleteDays(data.autoDeleteDays);
       setError(null);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Failed to load data");
@@ -142,59 +167,111 @@ export default function DashboardProvider({
 
   // Tasks handlers
   const moveTodo = useCallback(async (id: string, completed: boolean) => {
-    const originalTodos = [...todos];
+    let originalTodos: Todo[] = [];
+    let todo: Todo | undefined;
     // Optimistic update
-    setTodos(prev => prev.map(t => t.id === id ? { ...t, completed, completedAt: completed ? Date.now() : undefined } : t));
+    setTodos(prev => {
+      originalTodos = prev;
+      todo = prev.find(t => t.id === id);
+      return prev.map(t => t.id === id ? { ...t, completed, completedAt: completed ? Date.now() : undefined } : t);
+    });
     const label = completed ? "Task completed!" : "Task marked incomplete";
     toast.success(label);
 
     try {
-      const todo = originalTodos.find(t => t.id === id);
       await updateTodo(userId, id, {
         completed,
         completedAt: completed ? Date.now() : undefined,
       });
-      if (todo?.weeklyGoalId) await recalcGoalCompletion(userId, todo.weeklyGoalId);
-      await fetchAll();
+      if (todo?.weeklyGoalId) {
+        const goalId = todo.weeklyGoalId;
+        const pct = await recalcGoalCompletion(userId, goalId);
+        setGoals(prev => prev.map(g => g.id === goalId ? { ...g, completionPercentage: pct } : g));
+      }
     } catch (e) {
       setTodos(originalTodos);
       setError(e instanceof Error ? e.message : "Failed to update task status");
       toast.error("Failed to update task status");
     }
-  }, [userId, todos, setTodos, fetchAll]);
+  }, [userId]);
 
   const removeTodo = useCallback(async (id: string) => {
-    const originalTodos = [...todos];
-    setTodos(prev => prev.filter(t => t.id !== id));
+    let originalTodos: Todo[] = [];
+    let todo: Todo | undefined;
+    setTodos(prev => {
+      originalTodos = prev;
+      todo = prev.find(t => t.id === id);
+      return prev.filter(t => t.id !== id);
+    });
     toast.success("Task deleted");
 
     try {
-      const todo = originalTodos.find(t => t.id === id);
       await deleteTodo(userId, id);
-      if (todo?.weeklyGoalId) await recalcGoalCompletion(userId, todo.weeklyGoalId);
-      await fetchAll();
+      if (todo?.weeklyGoalId) {
+        const goalId = todo.weeklyGoalId;
+        const pct = await recalcGoalCompletion(userId, goalId);
+        setGoals(prev => prev.map(g => g.id === goalId ? { ...g, completionPercentage: pct } : g));
+      }
     } catch (e) {
       setTodos(originalTodos);
       setError(e instanceof Error ? e.message : "Failed to delete task");
       toast.error("Failed to delete task");
     }
-  }, [userId, todos, setTodos, fetchAll]);
+  }, [userId]);
+
+  const removeHistoryTodo = useCallback(async (id: string) => {
+    let original: Todo[] = [];
+    setHistoryTodos(prev => {
+      original = prev;
+      return prev.filter(t => t.id !== id);
+    });
+    toast.success("Task deleted");
+
+    try {
+      await deleteTodo(userId, id);
+    } catch (e) {
+      setHistoryTodos(original);
+      setError(e instanceof Error ? e.message : "Failed to delete task");
+      toast.error("Failed to delete task");
+    }
+  }, [userId]);
+
+  const updateAutoDeleteDays = useCallback(async (days: AutoDeleteDays) => {
+    const previous = autoDeleteDays;
+    setAutoDeleteDays(days);
+    try {
+      await updateUserSettings(userId, { autoDeleteDays: days });
+      toast.success(
+        days === null
+          ? "Auto-delete turned off"
+          : `Tasks will auto-delete after ${days === 7 ? "1 week" : "30 days"}`
+      );
+      // Re-sync so any now-expired tasks are swept immediately.
+      await fetchAll();
+    } catch (e) {
+      setAutoDeleteDays(previous);
+      setError(e instanceof Error ? e.message : "Failed to update setting");
+      toast.error("Failed to update setting");
+    }
+  }, [userId, autoDeleteDays, fetchAll]);
 
   // Goals handlers
   const removeGoal = useCallback(async (id: string) => {
-    const originalGoals = [...goals];
-    setGoals(prev => prev.filter(g => g.id !== id));
+    let originalGoals: WeeklyGoal[] = [];
+    setGoals(prev => {
+      originalGoals = prev;
+      return prev.filter(g => g.id !== id);
+    });
     toast.success("Goal deleted");
 
     try {
       await deleteWeeklyGoal(userId, id);
-      await fetchAll();
     } catch (e) {
       setGoals(originalGoals);
       setError(e instanceof Error ? e.message : "Failed to delete goal");
       toast.error("Failed to delete goal");
     }
-  }, [userId, goals, setGoals, fetchAll]);
+  }, [userId]);
 
   const contextValue = useMemo(() => ({
     userId,
@@ -209,14 +286,18 @@ export default function DashboardProvider({
     setTodos,
     historyTodos,
     goals,
+    setGoals,
     pomodoroSessions,
     goalWorkedMinutes,
+    autoDeleteDays,
+    updateAutoDeleteDays,
     loading,
     error,
     setError,
     fetchAll,
     moveTodo,
     removeTodo,
+    removeHistoryTodo,
     removeGoal,
   }), [
     userId,
@@ -231,11 +312,14 @@ export default function DashboardProvider({
     goals,
     pomodoroSessions,
     goalWorkedMinutes,
+    autoDeleteDays,
+    updateAutoDeleteDays,
     loading,
     error,
     fetchAll,
     moveTodo,
     removeTodo,
+    removeHistoryTodo,
     removeGoal,
   ]);
 

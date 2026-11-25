@@ -6,7 +6,6 @@ import {
   startPomodoroSession,
   endPomodoroSession,
   getRecentPomodoroSessions,
-  getGoalWorkedMinutes,
   type Todo,
   type WeeklyGoal,
   type PomodoroSession,
@@ -184,6 +183,7 @@ interface PomodoroTimerProps {
   userId: string;
   todos: Todo[];
   goals: WeeklyGoal[];
+  goalWorkedMinutes: Record<string, number>;
 }
 
 // ── Component ─────────────────────────────────────────────────
@@ -192,6 +192,7 @@ export default function PomodoroTimer({
   userId,
   todos,
   goals,
+  goalWorkedMinutes,
 }: PomodoroTimerProps) {
   // Persisted state — source of truth for timer
   const [ps, setPsRaw] = useState<PersistedState>(loadState);
@@ -203,7 +204,6 @@ export default function PomodoroTimer({
 
   // DB / UI state (not persisted — refetched on mount)
   const [sessions, setSessions] = useState<PomodoroSession[]>([]);
-  const [goalMinutes, setGoalMinutes] = useState<Record<string, number>>({});
   const [showSettings, setShowSettings] = useState(false);
   const [editingTime, setEditingTime] = useState(false);
   const [editMinutes, setEditMinutes] = useState(0);
@@ -249,22 +249,6 @@ export default function PomodoroTimer({
       .catch(() => {}); // table may not exist yet
   }, [userId]);
 
-  useEffect(() => {
-    if (goals.length === 0) return;
-    Promise.all(
-      goals.map(async (g) => {
-        try {
-          const mins = await getGoalWorkedMinutes(userId, g.id);
-          return [g.id, mins] as [string, number];
-        } catch {
-          return [g.id, 0] as [string, number];
-        }
-      })
-    )
-      .then((entries) => setGoalMinutes(Object.fromEntries(entries)))
-      .catch(() => {});
-  }, [userId, goals, sessions]);
-
   // ── Timer end handler ─────────────────────────────────────────
 
   const handleTimerEnd = useCallback(
@@ -277,9 +261,8 @@ export default function PomodoroTimer({
       // Try to record in DB — silently ignore if table missing
       if (currentPs.sessionId) {
         try {
-          await endPomodoroSession(userId, currentPs.sessionId, interrupted);
-          const updated = await getRecentPomodoroSessions(userId);
-          setSessions(updated);
+          const updated = await endPomodoroSession(userId, currentPs.sessionId, interrupted);
+          setSessions((prev) => [updated, ...prev]);
         } catch {
           // DB not ready yet — timer still works locally
         }
@@ -854,7 +837,7 @@ export default function PomodoroTimer({
           </h3>
           <div className="flex flex-col gap-4">
             {activeGoals.map((goal) => {
-              const workedMins = goalMinutes[goal.id] ?? 0;
+              const workedMins = goalWorkedMinutes[goal.id] ?? 0;
               const targetMins = goal.totalHours * 60;
               const pct =
                 targetMins > 0

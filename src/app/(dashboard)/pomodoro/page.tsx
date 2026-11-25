@@ -11,7 +11,7 @@ const PomodoroTimer = dynamic(() => import("@/app/components/PomodoroTimer"), {
 
 
 export default function PomodoroPage() {
-  const { userId, todos, historyTodos, goals } = useDashboard();
+  const { userId, todos, historyTodos, goals, goalWorkedMinutes } = useDashboard();
 
   const allTodos = useMemo(() => {
     return [...todos, ...historyTodos];
@@ -23,6 +23,7 @@ export default function PomodoroPage() {
         userId={userId}
         todos={allTodos}
         goals={goals}
+        goalWorkedMinutes={goalWorkedMinutes}
       />
     </section>
   );
