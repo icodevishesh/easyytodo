@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Loader2, Pencil, Trash2 } from "lucide-react";
+import { ExternalLink, Loader2, Pencil, Trash2 } from "lucide-react";
 import type { JobJson } from "@/lib/jobs/serialize";
 import type { JobStatus } from "@/lib/jobs/types";
 import StatusMenu from "./StatusMenu";
@@ -109,6 +109,23 @@ export default function JobRow({
       <td className="whitespace-nowrap px-4 py-3 align-top text-zinc-400">{formatIsoDate(job.applied_at)}</td>
 
       <td className="px-4 py-3 align-top text-zinc-400">{job.job_site ?? "—"}</td>
+
+      <td className="px-4 py-3 align-top">
+        {job.url ? (
+          <a
+            href={job.url}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1.5 text-app-accent hover:underline"
+            aria-label={`Open ${job.company ?? "job"} posting in a new tab`}
+          >
+            <ExternalLink size={14} />
+            <span>Open</span>
+          </a>
+        ) : (
+          <span className="text-zinc-500">—</span>
+        )}
+      </td>
 
       <td className="px-4 py-3 align-top">
         {flagged ? (

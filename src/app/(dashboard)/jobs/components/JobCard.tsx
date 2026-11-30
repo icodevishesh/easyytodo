@@ -1,4 +1,4 @@
-import { Loader2, Pencil, Trash2 } from "lucide-react";
+import { ExternalLink, Loader2, Pencil, Trash2 } from "lucide-react";
 import type { JobJson } from "@/lib/jobs/serialize";
 import { formatIsoDate, needsFollowUp } from "../lib/format";
 import { ConfidenceFlag, useFailedExtractionFix, type JobRowActions } from "./JobRow";
@@ -81,6 +81,21 @@ export default function JobCard({
         <span>Applied {formatIsoDate(job.applied_at)}</span>
         {job.job_site && <span>{job.job_site}</span>}
       </div>
+
+      {job.url && (
+        <div className="mt-2">
+          <a
+            href={job.url}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1.5 text-sm text-app-accent hover:underline"
+            aria-label={`Open ${job.company ?? "job"} posting in a new tab`}
+          >
+            <ExternalLink size={14} />
+            <span>Open posting</span>
+          </a>
+        </div>
+      )}
 
       {(flagged || job.next_step_text) && (
         <div className="mt-2">

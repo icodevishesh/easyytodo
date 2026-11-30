@@ -2,7 +2,7 @@ import { create } from "zustand";
 
 interface UIStore {
   isModalOpen: boolean;
-  modalType: "todo" | "goal" | "job" | null;
+  modalType: "todo" | "goal" | "job" | "recruiter" | null;
 
   openModal: (type: UIStore["modalType"]) => void;
   closeModal: () => void; // void in ts means the function does not return any value

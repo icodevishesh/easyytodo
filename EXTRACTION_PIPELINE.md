@@ -5,9 +5,21 @@ job row — the libraries involved, the exact order operations happen in, when (
 Gemini gets called, and how every known failure mode is handled.
 
 Code lives under `src/lib/extraction/`, `src/lib/queue/`, and `src/lib/jobs/` (db.ts,
-url-cache.ts, types.ts). The background worker is a separate process
-(`src/lib/queue/worker.mts`, run via `npm run worker`) — it is **not** part of the
-Next.js request lifecycle.
+url-cache.ts, types.ts, trigger-extraction.ts).
+
+**How extraction is triggered depends on `EXTRACTION_MODE`** (see
+`src/lib/jobs/trigger-extraction.ts`):
+
+- **`inline` (default)** — the pipeline runs via Next's `after()`, i.e. after the HTTP
+  response is sent but within the same (serverless) invocation. This is what makes
+  extraction work on **Netlify / Vercel and other serverless hosts**, where no
+  long-lived process is draining a queue. No worker needed.
+- **`queue`** — the job is enqueued to BullMQ/Redis and processed by a **separate
+  worker process** (`src/lib/queue/worker.mts`, run via `npm run worker`). Use this on
+  a long-lived host (VPS / container). The worker is **not** part of the Next.js
+  request lifecycle.
+
+Either way, the pipeline itself (`runExtraction`) is identical.
 
 ---
 

@@ -1,7 +1,6 @@
 import { getDb } from "@/lib/mongodb";
 import { ApiError, conflict, notFound } from "@/lib/api-error";
 import { logEvent } from "@/lib/logger";
-import { enqueueExtraction } from "@/lib/queue/extraction-queue";
 import { detectJobSite, normalizeUrl } from "./normalize-url";
 import { recordJobEvent } from "./events";
 import { todayIsoDate } from "./dates";
@@ -129,8 +128,9 @@ export async function createJobManual(userId: string, input: CreateJobManualInpu
 
 /**
  * Creates a job from a pasted/shared link, deduped on url_normalized. The row is created
- * immediately with extraction_state "pending" so it's visible right away; a background
- * worker (Phase 3) fills in company/role/etc. and flips extraction_state to done/failed.
+ * immediately with extraction_state "pending" so it's visible right away; the caller is
+ * responsible for kicking off extraction (see triggerExtraction in ./trigger-extraction.ts)
+ * which fills in company/role/etc. and flips extraction_state to done/failed.
  */
 export async function createJobFromLink(
   userId: string,
@@ -199,7 +199,6 @@ export async function createJobFromLink(
   }
 
   await recordJobEvent(userId, id, "created", null, status);
-  await enqueueExtraction(userId, id);
   void logEvent({
     level: "info",
     scope: "jobs.from_link",
@@ -235,7 +234,6 @@ export async function retryExtraction(userId: string, id: string): Promise<Job> 
   await db
     .collection("jobs")
     .updateOne({ _id: id, userId, ...NOT_DELETED }, { $set: { extractionState: "pending", updatedAt: Date.now() } });
-  await enqueueExtraction(userId, id);
 
   const updated = await getJobById(userId, id);
   if (!updated) throw notFound("Job not found");

@@ -185,7 +185,7 @@ export default function TasksPage() {
             value={draft.title}
             onChange={e => setDraft(c => ({ ...c, title: e.target.value }))}
             placeholder="Write the task title"
-            className="font-['Cause']"
+            className="font-display"
             required
           />
         </label>
@@ -195,7 +195,7 @@ export default function TasksPage() {
             value={draft.description || ""}
             onChange={e => setDraft(c => ({ ...c, description: e.target.value }))}
             placeholder="Add optional context"
-            className="font-['Cause']"
+            className="font-display"
             rows={3}
           />
         </label>

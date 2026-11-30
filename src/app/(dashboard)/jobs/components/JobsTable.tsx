@@ -12,6 +12,7 @@ export default function JobsTable({ jobs, ...actions }: { jobs: JobJson[] } & Jo
             <th className="px-4 py-3 font-medium">Status</th>
             <th className="px-4 py-3 font-medium">Applied</th>
             <th className="px-4 py-3 font-medium">Source</th>
+            <th className="px-4 py-3 font-medium">Link</th>
             <th className="px-4 py-3 font-medium">Next step</th>
             <th className="px-4 py-3 text-right font-medium">Actions</th>
           </tr>

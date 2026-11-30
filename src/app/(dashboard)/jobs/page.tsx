@@ -2,8 +2,10 @@
 
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
+import { Briefcase, Users } from "lucide-react";
 import toast from "react-hot-toast";
 import { roboto } from "../fonts";
+import RecruiterView from "@/app/(dashboard)/recruiters/components/RecruiterView";
 import type { JobJson } from "@/lib/jobs/serialize";
 import type { JobCounts, JobStatus, JobStatusFilter, Stats } from "@/lib/jobs/types";
 import * as api from "./lib/api-client";
@@ -64,6 +66,7 @@ function JobsPageInner() {
   const router = useRouter();
   const searchParams = useSearchParams();
 
+  const currentTab = searchParams.get("tab") ?? "applications";
   const status = (searchParams.get("status") as JobStatusFilter | null) ?? "all";
   const q = searchParams.get("q") ?? "";
 
@@ -449,78 +452,112 @@ function JobsPageInner() {
 
   return (
     <div className={`${roboto.className} flex flex-1 flex-col gap-5 py-6`}>
-      <div>
-        <p className="text-sm text-zinc-500">Paste a link after you apply. Everything else is filled in for you.</p>
+      {/* Top Tab Switcher: Applications | Recruiters */}
+      <div className="flex gap-2 border-b border-app-line pb-3">
+        <button
+          type="button"
+          onClick={() => {
+            const next = new URLSearchParams(searchParams.toString());
+            next.delete("tab");
+            router.replace(`/jobs${next.toString() ? `?${next.toString()}` : ""}`);
+          }}
+          className={`tab flex items-center gap-2 cursor-pointer ${currentTab !== "recruiters" ? "tab-active" : ""}`}
+        >
+          <Briefcase size={16} />
+          <span>Applications</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            const next = new URLSearchParams(searchParams.toString());
+            next.set("tab", "recruiters");
+            router.replace(`/jobs?${next.toString()}`);
+          }}
+          className={`tab flex items-center gap-2 cursor-pointer ${currentTab === "recruiters" ? "tab-active" : ""}`}
+        >
+          <Users size={16} />
+          <span>Recruiters</span>
+        </button>
       </div>
 
-      <AddJobBar onAddLink={handleAddLink} onAddManual={() => setDialog({ mode: "add", job: null })} isSubmitting={isAddingLink} />
-
-      <KpiCards stats={stats} loading={loading && !stats} />
-
-      {stats && <FollowUpBanner count={stats.followups_due} onReview={() => { setFollowupsOnly(true); if (status !== "all") setStatusFilter("all"); }} />}
-
-      <JobsToolbar status={status} onStatusChange={setStatusFilter} q={q} onSearchChange={setSearch} counts={counts} />
-
-      {offline && (
-        <div className="jt-card border-amber-400/40 bg-amber-500/10 p-4 text-sm text-amber-200">
-          You&apos;re offline. Showing the last loaded applications.
-        </div>
-      )}
-
-      {loadError && (
-        <div className="jt-card flex items-center justify-between gap-3 border-red-500/40 bg-red-500/10 p-4 text-sm text-red-300">
-          <span>{loadError}</span>
-          <button type="button" className="jt-button-secondary cursor-pointer" onClick={loadJobs}>
-            Retry
-          </button>
-        </div>
-      )}
-
-      {loading && jobs.length === 0 ? (
-        <Skeleton />
-      ) : showEmptyState ? (
-        <EmptyState />
+      {currentTab === "recruiters" ? (
+        <RecruiterView />
       ) : (
         <>
-          <JobsTable
-            jobs={visibleJobs}
-            onEdit={(job) => setDialog({ mode: "edit", job })}
-            onDelete={setDeleteTarget}
-            onStatusChange={handleStatusChange}
-            onSendFollowUp={handleSendFollowUp}
-            onFixExtraction={handleFixExtraction}
-          />
-          <div className="flex flex-col gap-3 md:hidden">
-            {visibleJobs.map((job) => (
-              <div key={job.id} data-job-row={job.id}>
-                <JobCard
-                  job={job}
-                  onEdit={(j) => setDialog({ mode: "edit", job: j })}
-                  onDelete={setDeleteTarget}
-                  onStatusChange={handleStatusChange}
-                  onSendFollowUp={handleSendFollowUp}
-                  onFixExtraction={handleFixExtraction}
-                />
-              </div>
-            ))}
+          <div>
+            <p className="text-sm text-zinc-500">Paste a link after you apply. Everything else is filled in for you.</p>
           </div>
+
+          <AddJobBar onAddLink={handleAddLink} onAddManual={() => setDialog({ mode: "add", job: null })} isSubmitting={isAddingLink} />
+
+          <KpiCards stats={stats} loading={loading && !stats} />
+
+          {stats && <FollowUpBanner count={stats.followups_due} onReview={() => { setFollowupsOnly(true); if (status !== "all") setStatusFilter("all"); }} />}
+
+          <JobsToolbar status={status} onStatusChange={setStatusFilter} q={q} onSearchChange={setSearch} counts={counts} />
+
+          {offline && (
+            <div className="jt-card border-amber-400/40 bg-amber-500/10 p-4 text-sm text-amber-200">
+              You&apos;re offline. Showing the last loaded applications.
+            </div>
+          )}
+
+          {loadError && (
+            <div className="jt-card flex items-center justify-between gap-3 border-red-500/40 bg-red-500/10 p-4 text-sm text-red-300">
+              <span>{loadError}</span>
+              <button type="button" className="jt-button-secondary cursor-pointer" onClick={loadJobs}>
+                Retry
+              </button>
+            </div>
+          )}
+
+          {loading && jobs.length === 0 ? (
+            <Skeleton />
+          ) : showEmptyState ? (
+            <EmptyState />
+          ) : (
+            <>
+              <JobsTable
+                jobs={visibleJobs}
+                onEdit={(job) => setDialog({ mode: "edit", job })}
+                onDelete={setDeleteTarget}
+                onStatusChange={handleStatusChange}
+                onSendFollowUp={handleSendFollowUp}
+                onFixExtraction={handleFixExtraction}
+              />
+              <div className="flex flex-col gap-3 md:hidden">
+                {visibleJobs.map((job) => (
+                  <div key={job.id} data-job-row={job.id}>
+                    <JobCard
+                      job={job}
+                      onEdit={(j) => setDialog({ mode: "edit", job: j })}
+                      onDelete={setDeleteTarget}
+                      onStatusChange={handleStatusChange}
+                      onSendFollowUp={handleSendFollowUp}
+                      onFixExtraction={handleFixExtraction}
+                    />
+                  </div>
+                ))}
+              </div>
+            </>
+          )}
+
+          {dialog && (
+            <JobDialog
+              key={dialog.job?.id ?? "add"}
+              open
+              mode={dialog.mode}
+              job={dialog.job}
+              isSaving={isSavingDialog}
+              onClose={() => setDialog(null)}
+              onSave={handleSaveDialog}
+              onDelete={dialog.mode === "edit" && dialog.job ? () => { setDeleteTarget(dialog.job); setDialog(null); } : undefined}
+            />
+          )}
+
+          <ConfirmDeleteDialog job={deleteTarget} onCancel={() => setDeleteTarget(null)} onConfirm={confirmDelete} />
         </>
       )}
-
-      {dialog && (
-        <JobDialog
-          key={dialog.job?.id ?? "add"}
-          open
-          mode={dialog.mode}
-          job={dialog.job}
-          isSaving={isSavingDialog}
-          onClose={() => setDialog(null)}
-          onSave={handleSaveDialog}
-          onDelete={dialog.mode === "edit" && dialog.job ? () => { setDeleteTarget(dialog.job); setDialog(null); } : undefined}
-        />
-      )}
-
-      <ConfirmDeleteDialog job={deleteTarget} onCancel={() => setDeleteTarget(null)} onConfirm={confirmDelete} />
     </div>
   );
 }

@@ -1,12 +1,21 @@
 import type { Metadata } from "next";
-import { Playwrite_GB_S } from "next/font/google";
+import { Playwrite_GB_S, Roboto } from "next/font/google";
 import { Toaster } from "react-hot-toast";
 import "./globals.css";
 
 // "Cause" is not available in next/font/google, so it is loaded
 // via @font-face in globals.css using a Google Fonts @import.
+// Playwrite stays the "display" font for page titles and the app name (.font-display);
+// Roboto is the app-wide default body font (see :root in globals.css).
 const playwrite = Playwrite_GB_S({
   variable: "--font-playwrite",
+  display: "swap",
+});
+
+const roboto = Roboto({
+  subsets: ["latin"],
+  weight: ["400", "500", "700"],
+  variable: "--font-roboto",
   display: "swap",
 });
 
@@ -21,8 +30,8 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" className={`${playwrite.variable}`}>
-      <body className="min-h-screen">
+    <html lang="en" className={`${playwrite.variable} ${roboto.variable}`}>
+      <body className={`${roboto.className} min-h-screen`}>
         {children}
         <Toaster
           position="top-center"

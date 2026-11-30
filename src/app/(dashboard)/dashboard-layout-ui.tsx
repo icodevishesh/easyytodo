@@ -23,6 +23,7 @@ import {
   Clock,
   Hourglass,
   Briefcase,
+  Users,
   ScrollText,
   Dog,
   Rabbit,
@@ -71,10 +72,10 @@ export default function DashboardLayoutUI({
   const isPomodoroActive = pathname === "/pomodoro";
   const isTimerActive = pathname === "/timer";
   const isJobsActive = pathname === "/jobs";
+  const isRecruitersActive = pathname === "/recruiters";
   const isLogsActive = pathname === "/logs";
   const isHistoryActive = pathname === "/history";
   const isAnalyticsActive = pathname === "/analytics";
-  const isProfileActive = pathname === "/profile";
   const isSettingsActive = pathname === "/settings";
 
   const handleSignOut = async (e: React.FormEvent) => {
@@ -224,6 +225,24 @@ export default function DashboardLayoutUI({
               </div>
             </div>
 
+            {/* Recruiters */}
+            <div className="relative group flex justify-center">
+              <Link
+                href="/recruiters"
+                className={`flex h-10 w-10 items-center justify-center rounded-lg transition ${
+                  isRecruitersActive
+                    ? "bg-app-accent text-black"
+                    : "text-zinc-400 hover:bg-app-soft hover:text-white"
+                }`}
+                aria-label="Recruiters"
+              >
+                <Users size={18} />
+              </Link>
+              <div className="pointer-events-none absolute left-14 top-1/2 z-50 -translate-y-1/2 rounded-md bg-app-panel border border-app-line px-2.5 py-1.5 text-xs text-white opacity-0 shadow-lg transition-all duration-200 translate-x-[-8px] group-hover:opacity-100 group-hover:translate-x-0 whitespace-nowrap">
+                Recruiters
+              </div>
+            </div>
+
             {/* Logs */}
             <div className="relative group flex justify-center">
               <Link
@@ -260,25 +279,7 @@ export default function DashboardLayoutUI({
             </div>
           </div>
 
-          {/* Profile */}
-          <div className="relative group flex justify-center">
-            <Link
-              href="/profile"
-              className={`flex h-10 w-10 items-center justify-center rounded-lg transition ${
-                isProfileActive
-                  ? "bg-app-accent text-black"
-                  : "text-zinc-400 hover:bg-app-soft hover:text-white"
-              }`}
-              aria-label="Profile"
-            >
-              <ActiveProfileIcon size={18} />
-            </Link>
-            <div className="pointer-events-none absolute left-14 top-1/2 z-50 -translate-y-1/2 rounded-md bg-app-panel border border-app-line px-2.5 py-1.5 text-xs text-white opacity-0 shadow-lg transition-all duration-200 translate-x-[-8px] group-hover:opacity-100 group-hover:translate-x-0 whitespace-nowrap">
-              Profile
-            </div>
-          </div>
-
-          {/* Settings */}
+          {/* Settings (includes your profile) */}
           <div className="relative group flex justify-center">
             <Link
               href="/settings"
@@ -328,7 +329,7 @@ export default function DashboardLayoutUI({
 
         <Link href="/" className="flex items-center gap-1.5">
           <Panda size={20} />
-          <span className="text-sm font-bold tracking-[0.18em] text-app-accent">easyytodo</span>
+          <span className="font-display text-sm font-bold tracking-[0.18em] text-app-accent">easyytodo</span>
         </Link>
 
         <button
@@ -356,7 +357,7 @@ export default function DashboardLayoutUI({
               <div className="flex items-center justify-between pb-5 border-b border-app-line">
                 <span className="flex items-center gap-2">
                   <Panda size={24} />
-                  <p className="text-lg font-bold tracking-[0.18em] text-app-accent">easyytodo</p>
+                  <p className="font-display text-lg font-bold tracking-[0.18em] text-app-accent">easyytodo</p>
                 </span>
                 <button
                   onClick={() => setMobileMenuOpen(false)}
@@ -430,6 +431,18 @@ export default function DashboardLayoutUI({
                 </Link>
 
                 <Link
+                  href="/recruiters"
+                  className={`flex items-center gap-3 px-3 py-3 rounded-md text-sm font-medium transition ${
+                    isRecruitersActive
+                      ? "bg-app-accent text-black"
+                      : "text-zinc-300 hover:bg-app-soft hover:text-white"
+                  }`}
+                >
+                  <Users size={18} />
+                  <span>Recruiters</span>
+                </Link>
+
+                <Link
                   href="/logs"
                   className={`flex items-center gap-3 px-3 py-3 rounded-md text-sm font-medium transition ${
                     isLogsActive
@@ -472,9 +485,9 @@ export default function DashboardLayoutUI({
             {/* Drawer Footer Actions (Profile, Settings, Sign Out) */}
             <div className="border-t border-app-line pt-4 flex flex-col gap-2">
               <Link
-                href="/profile"
+                href="/settings"
                 className={`flex items-center gap-3 px-3 py-2.5 rounded-md text-sm font-medium transition ${
-                  isProfileActive
+                  isSettingsActive
                     ? "bg-app-accent text-black"
                     : "text-zinc-300 hover:bg-app-soft hover:text-white"
                 }`}
@@ -486,18 +499,7 @@ export default function DashboardLayoutUI({
                   <p className="truncate text-xs font-semibold">{userName || "User"}</p>
                   <p className="truncate text-[10px] text-zinc-500">{userEmail}</p>
                 </div>
-              </Link>
-
-              <Link
-                href="/settings"
-                className={`flex items-center gap-3 px-3 py-2.5 rounded-md text-sm font-medium transition ${
-                  isSettingsActive
-                    ? "bg-app-accent text-black"
-                    : "text-zinc-300 hover:bg-app-soft hover:text-white"
-                }`}
-              >
-                <Settings size={18} />
-                <span>Settings</span>
+                <Settings size={16} className="shrink-0 text-zinc-500" />
               </Link>
 
               <form onSubmit={handleSignOut} className="w-full">
@@ -523,18 +525,18 @@ export default function DashboardLayoutUI({
             <div>
               <span className="hidden md:flex items-center gap-2 mb-4">
                 <Panda />
-                <p className="text-lg font-bold tracking-[0.18em] text-app-accent">easyytodo</p>
+                <p className="font-display text-lg font-bold tracking-[0.18em] text-app-accent">easyytodo</p>
               </span>
-              <h1 className="mt-2 text-2xl font-semibold tracking-normal sm:text-3xl lg:text-4xl">
+              <h1 className="font-display mt-2 text-2xl font-semibold tracking-normal sm:text-3xl lg:text-4xl">
                 {isTasksActive && "Today's work, sorted."}
                 {isGoalsActive && "Your Weekly Roadmap"}
                 {isPomodoroActive && "Focus Session"}
                 {isTimerActive && "Study Timer"}
                 {isJobsActive && "Your applications"}
+                {isRecruitersActive && "Recruiter Contacts"}
                 {isLogsActive && "Activity Log"}
                 {isHistoryActive && "Task Archive"}
                 {isAnalyticsActive && "Performance Dashboard"}
-                {isProfileActive && "Your Space"}
                 {isSettingsActive && "Preferences"}
               </h1>
             </div>

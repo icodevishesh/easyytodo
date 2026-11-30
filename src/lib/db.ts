@@ -320,6 +320,37 @@ export async function getRecentPomodoroSessions(userId: string): Promise<Pomodor
   return docs.map(sessionFromDoc);
 }
 
+/**
+ * Completed, non-interrupted work sessions started within the last `days` days.
+ * Used by the Analytics page for focus trends — the dashboard provider only loads
+ * the last 7 days of sessions, which isn't enough for a 30-day view. Returns a
+ * minimal shape (the page buckets by local day on the client).
+ */
+export async function getFocusSessionsSince(
+  userId: string,
+  days: number
+): Promise<{ startedAt: number; durationMinutes: number }[]> {
+  const db = await getDb();
+  const since = Date.now() - days * DAY_MS;
+  const docs = await db
+    .collection("pomodoro_sessions")
+    .find({
+      userId,
+      type: "work",
+      interrupted: { $ne: true },
+      startedAt: { $gte: since },
+      endedAt: { $ne: null },
+    })
+    .project({ _id: 0, startedAt: 1, durationMinutes: 1 })
+    .sort({ startedAt: 1 })
+    .toArray();
+
+  return docs.map((d: { startedAt: number; durationMinutes?: number }) => ({
+    startedAt: d.startedAt,
+    durationMinutes: d.durationMinutes ?? 0,
+  }));
+}
+
 // ── User settings ─────────────────────────────────────────────
 // `autoDeleteDays` controls automatic removal of old tasks. null = never.
 

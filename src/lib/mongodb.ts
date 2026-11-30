@@ -74,6 +74,22 @@ async function ensureIndexes(conn: MongoClient): Promise<void> {
     db.collection("url_cache").createIndex({ fetchedAt: 1 }, { background: true }),
     db.collection("logs").createIndex({ createdAt: -1 }, { background: true }),
     db.collection("logs").createIndex({ level: 1, createdAt: -1 }, { background: true }),
+    db.collection("recruiter_details").createIndex(
+      { updatedAt: -1 },
+      { background: true, partialFilterExpression: notDeleted }
+    ),
+    db.collection("recruiter_details").createIndex(
+      { company: 1 },
+      { background: true, partialFilterExpression: notDeleted }
+    ),
+    db.collection("recruiter_details").createIndex(
+      { createdBy: 1 },
+      { background: true, partialFilterExpression: notDeleted }
+    ),
+    db.collection("recruiter_details").createIndex(
+      { name: "text", company: "text" },
+      { background: true, name: "recruiters_name_company_text" }
+    ),
   ]);
 
   for (const result of results) {

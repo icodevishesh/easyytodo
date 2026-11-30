@@ -12,8 +12,10 @@
   --app-line: #424242;
   --app-accent: yellowgreen;
   --app-text: #ffffff;
-  font-family: var(--font-playwrite), 'Cause', ui-sans-serif, system-ui,
-    -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  /* Roboto is the app-wide default; page titles and the app name opt back into
+     the display font via the .font-display class below. */
+  font-family: var(--font-roboto), ui-sans-serif, system-ui, -apple-system,
+    BlinkMacSystemFont, "Segoe UI", sans-serif;
   background: var(--app-bg);
 }
 
@@ -40,6 +42,12 @@
 /* ─── Base resets ───────────────────────────────────────────── */
 body {
   margin: 0;
+}
+
+/* Display font — kept for page titles and the "easyytodo" app name only. */
+.font-display {
+  font-family: var(--font-playwrite), 'Cause', ui-sans-serif, system-ui,
+    -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
 }
 
 .no-scrollbar {
