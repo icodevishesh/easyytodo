@@ -9,6 +9,7 @@ import {
   deleteTimerLapSession,
   type TimerLapSession,
 } from "@/lib/db";
+import { useStudyTabTitle } from "@/lib/hooks/useStudyTabTitle";
 import toast from "react-hot-toast";
 
 type Mode = "stopwatch" | "countdown";
@@ -40,6 +41,17 @@ export default function TimerPage() {
   // Countdown specific states
   const [presetMinutes, setPresetMinutes] = useState(5);
   const [countdownStartVal, setCountdownStartVal] = useState(5 * 60000); // 5 mins in ms
+
+  // Anchor timestamps for the browser tab title hook
+  const [tabEndTime, setTabEndTime] = useState<number | null>(null);
+  const [tabStartTime, setTabStartTime] = useState<number | null>(null);
+
+  useStudyTabTitle({
+    isRunning,
+    mode,
+    endTime: tabEndTime,
+    startTime: tabStartTime,
+  });
 
   // Ref to hold the current time to allow "Lap" and "Reset" without parent re-renders
   const timeRef = useRef<number>(0);
@@ -81,11 +93,26 @@ export default function TimerPage() {
   }, [soundEnabled]);
 
   const handleStartPause = useCallback(() => {
-    setIsRunning(prev => !prev);
-  }, []);
+    if (!isRunning) {
+      if (mode === "countdown") {
+        setTabEndTime(Date.now() + timeRef.current);
+        setTabStartTime(null);
+      } else {
+        setTabStartTime(Date.now() - timeRef.current);
+        setTabEndTime(null);
+      }
+      setIsRunning(true);
+    } else {
+      setTabEndTime(null);
+      setTabStartTime(null);
+      setIsRunning(false);
+    }
+  }, [isRunning, mode]);
 
   const handleReset = useCallback(() => {
     setIsRunning(false);
+    setTabEndTime(null);
+    setTabStartTime(null);
     setStopwatchBase(0);
     timeRef.current = mode === "stopwatch" ? 0 : countdownStartVal;
     setLaps([]);
@@ -100,6 +127,8 @@ export default function TimerPage() {
 
   const toggleMode = useCallback(() => {
     setIsRunning(false);
+    setTabEndTime(null);
+    setTabStartTime(null);
     setLaps([]);
     setStopwatchBase(0);
     const nextMode = mode === "stopwatch" ? "countdown" : "stopwatch";
@@ -130,6 +159,8 @@ export default function TimerPage() {
   // Resume a saved session: load its laps and continue the stopwatch from the latest lap.
   const handleLoadSession = useCallback((session: TimerLapSession) => {
     setIsRunning(false);
+    setTabEndTime(null);
+    setTabStartTime(null);
     setMode("stopwatch");
     setLaps(session.laps);
     const base = session.laps[0] ?? 0;
@@ -161,6 +192,8 @@ export default function TimerPage() {
 
   const handleFinished = useCallback(() => {
     setIsRunning(false);
+    setTabEndTime(null);
+    setTabStartTime(null);
     timeRef.current = 0;
     playBeep();
   }, [playBeep]);

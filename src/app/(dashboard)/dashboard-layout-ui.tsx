@@ -23,6 +23,7 @@ import {
   Clock,
   Hourglass,
   Briefcase,
+  Search,
   Users,
   ScrollText,
   Dog,
@@ -72,6 +73,7 @@ export default function DashboardLayoutUI({
   const isPomodoroActive = pathname === "/pomodoro";
   const isTimerActive = pathname === "/timer";
   const isJobsActive = pathname === "/jobs";
+  const isJobSearchActive = pathname === "/job-search";
   const isRecruitersActive = pathname === "/recruiters";
   const isLogsActive = pathname === "/logs";
   const isHistoryActive = pathname === "/history";
@@ -222,6 +224,24 @@ export default function DashboardLayoutUI({
               </Link>
               <div className="pointer-events-none absolute left-14 top-1/2 z-50 -translate-y-1/2 rounded-md bg-app-panel border border-app-line px-2.5 py-1.5 text-xs text-white opacity-0 shadow-lg transition-all duration-200 translate-x-[-8px] group-hover:opacity-100 group-hover:translate-x-0 whitespace-nowrap">
                 Job Tracker
+              </div>
+            </div>
+
+            {/* Job Search */}
+            <div className="relative group flex justify-center">
+              <Link
+                href="/job-search"
+                className={`flex h-10 w-10 items-center justify-center rounded-lg transition ${
+                  isJobSearchActive
+                    ? "bg-app-accent text-black"
+                    : "text-zinc-400 hover:bg-app-soft hover:text-white"
+                }`}
+                aria-label="Job Search"
+              >
+                <Search size={18} />
+              </Link>
+              <div className="pointer-events-none absolute left-14 top-1/2 z-50 -translate-y-1/2 rounded-md bg-app-panel border border-app-line px-2.5 py-1.5 text-xs text-white opacity-0 shadow-lg transition-all duration-200 translate-x-[-8px] group-hover:opacity-100 group-hover:translate-x-0 whitespace-nowrap">
+                Job Search
               </div>
             </div>
 
@@ -431,6 +451,18 @@ export default function DashboardLayoutUI({
                 </Link>
 
                 <Link
+                  href="/job-search"
+                  className={`flex items-center gap-3 px-3 py-3 rounded-md text-sm font-medium transition ${
+                    isJobSearchActive
+                      ? "bg-app-accent text-black"
+                      : "text-zinc-300 hover:bg-app-soft hover:text-white"
+                  }`}
+                >
+                  <Search size={18} />
+                  <span>Job Search</span>
+                </Link>
+
+                <Link
                   href="/recruiters"
                   className={`flex items-center gap-3 px-3 py-3 rounded-md text-sm font-medium transition ${
                     isRecruitersActive
@@ -533,6 +565,7 @@ export default function DashboardLayoutUI({
                 {isPomodoroActive && "Focus Session"}
                 {isTimerActive && "Study Timer"}
                 {isJobsActive && "Your applications"}
+                {isJobSearchActive && "Find your next role"}
                 {isRecruitersActive && "Recruiter Contacts"}
                 {isLogsActive && "Activity Log"}
                 {isHistoryActive && "Task Archive"}
