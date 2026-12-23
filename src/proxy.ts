@@ -24,13 +24,23 @@ export async function proxy(request: NextRequest) {
 
   const isPublicRoute = PUBLIC_ROUTES.includes(pathname);
 
+  // Docs are open to everyone, signed in or not.
+  if (pathname === "/docs") {
+    return NextResponse.next({ request });
+  }
+
+  // Signed-out visitors to the root see the landing page (URL stays "/").
+  if (!user && pathname === "/") {
+    return NextResponse.rewrite(new URL("/welcome", request.url));
+  }
+
   // Unauthenticated user trying to reach a protected route → /login
-  if (!user && !isPublicRoute) {
+  if (!user && !isPublicRoute && pathname !== "/welcome") {
     return NextResponse.redirect(new URL("/login", request.url));
   }
 
-  // Authenticated user hitting /login or /signup → home
-  if (user && isPublicRoute) {
+  // Authenticated user hitting /login, /signup or the landing page → home
+  if (user && (isPublicRoute || pathname === "/welcome")) {
     return NextResponse.redirect(new URL("/", request.url));
   }
 
