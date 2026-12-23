@@ -27,7 +27,7 @@ export default function SignupPage() {
         {/* Logo */}
         <div className="mb-8 flex flex-col items-center gap-2">
           <Panda className="text-app-accent" size={36} />
-          <p className="text-lg font-bold tracking-[0.18em] text-app-accent">
+          <p className="font-display text-lg font-semibold tracking-[0.18em] text-app-accent">
             easyytodo
           </p>
           <h1 className="mt-1 text-2xl font-semibold text-[var(--app-text)]">

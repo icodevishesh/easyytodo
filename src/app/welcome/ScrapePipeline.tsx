@@ -58,7 +58,7 @@ const STEPS: Step[] = [
     points: [
       "Saving a job link creates the row instantly, marked \u201cReading job details\u2026\u201d.",
       "The extraction job goes onto a BullMQ queue backed by Redis and a background worker picks it up. On serverless hosts it runs inline instead.",
-      "Redis also rate-limits scraping to 20 Apify runs per user per hour, since each run costs money.",
+      "Redis also caps scraping at 20 Apify runs per user per hour, since each run costs money.",
     ],
     code: "src/lib/queue/",
   },

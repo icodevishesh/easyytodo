@@ -78,7 +78,7 @@ const FEATURES: { icon: LucideIcon; title: string; body: string; highlight?: boo
   {
     icon: Target,
     title: "Goals & Progress",
-    body: "Set short and long-term goals and track your consistency.",
+    body: "Set short and long term goals and track your consistency.",
   },
   {
     icon: Timer,
@@ -88,7 +88,7 @@ const FEATURES: { icon: LucideIcon; title: string; body: string; highlight?: boo
   {
     icon: BriefcaseBusiness,
     title: "Smart Job Tracking",
-    body: "Save job links, auto-fill details, track applications and get follow-up reminders.",
+    body: "Save job links, autofill the details, track applications and get reminders to follow up.",
     highlight: true,
   },
 ];
@@ -102,7 +102,7 @@ const MORE: { icon: LucideIcon; title: string; soon?: boolean; body: string }[] 
   {
     icon: Users,
     title: "HR & Company Directory",
-    body: "A community-driven database of HR and company contacts.",
+    body: "A shared database of HR and company contacts, built by the community.",
   },
   {
     icon: Mail,
@@ -138,7 +138,7 @@ const USE_CASES: { icon: LucideIcon; title: string; body: string }[] = [
 const ROADMAP: { status: "Shipped" | "Building" | "Planned"; items: string[] }[] = [
   { status: "Shipped", items: ["Tasks & categories", "Goals", "Pomodoro & study timer", "Job tracker", "Analytics"] },
   { status: "Building", items: ["Job discovery", "Recruiter directory", "Activity logs"] },
-  { status: "Planned", items: ["Cold emailing templates", "Follow-up reminders by email", "Mobile share target"] },
+  { status: "Planned", items: ["Cold emailing templates", "Email reminders to follow up", "Mobile share target"] },
 ];
 
 // Bar heights for the hero chart mockup (mirrors the real "Tasks completed per day" chart).
@@ -255,7 +255,8 @@ function Header() {
 
 function Hero() {
   return (
-    <section className="grid items-center gap-14 pb-16 pt-12 lg:grid-cols-[1fr_1.15fr] lg:pt-16">
+    // min-h fills the first screen below the sticky navbar (about 72px), so the next section only appears on scroll
+    <section className="grid min-h-[calc(100svh-72px)] items-center gap-14 py-12 lg:grid-cols-[1fr_1.15fr]">
       <div>
         <span data-reveal style={delay(0)} className="inline-flex items-center gap-2 rounded-md border-2 border-app-accent px-3 py-1.5 text-xs font-medium text-zinc-200">
           <Code size={15} className="text-app-accent" />
@@ -269,7 +270,7 @@ function Hero() {
 
         <p data-reveal style={delay(200)} className="mt-6 max-w-lg text-base leading-relaxed text-zinc-300 sm:text-md">
           Manage your tasks, goals, focus time and job search, all in one place. Stay productive,
-          consistent and career-ready.
+          consistent and ready for your next role.
         </p>
 
         <div data-reveal style={delay(300)} className="mt-8 flex flex-wrap gap-4">
